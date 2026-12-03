@@ -1,0 +1,49 @@
+name: Render original AI music
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: Title for the video and artwork
+        type: string
+        required: true
+      mood:
+        description: Optional mood and instrumentation for the original music
+        type: string
+        default: ''
+      length:
+        description: Preview first, then render the full mix
+        type: choice
+        options: ['5', '60']
+        default: '5'
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: [self-hosted, linux, ace-step]
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
+      - name: Generate music and render
+        env:
+          VIDEO_TITLE: ${{ inputs.title }}
+          MUSIC_MOOD: ${{ inputs.mood }}
+          MUSIC_MINUTES: ${{ inputs.length }}
+          ACESTEP_API_KEY: ${{ secrets.ACESTEP_API_KEY }}
+        run: |
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --minutes="$MUSIC_MINUTES" --out "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-ai-music
+          path: ${{ runner.temp }}/ai-music-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Remove temporary export
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
