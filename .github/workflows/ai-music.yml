@@ -97,6 +97,8 @@ jobs:
           fi
           python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
       - name: Start local CPU music generator
+        env:
+          ACESTEP_GENERATION_TIMEOUT: "4800"
         run: bash scripts/setup-ace-cpu.sh
       - name: Generate original cue
         env:
