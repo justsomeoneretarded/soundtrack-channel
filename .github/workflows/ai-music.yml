@@ -13,12 +13,50 @@ on:
       length:
         description: Preview first, then render the full mix
         type: choice
-        options: ['5', '60']
-        default: '5'
+        options: ['15 seconds (GitHub CPU)', '5', '60']
+        default: '15 seconds (GitHub CPU)'
 permissions:
   contents: read
 jobs:
+  cpu-preview:
+    if: inputs.length == '15 seconds (GitHub CPU)'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install video tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg fonts-dejavu-core
+          fi
+          python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
+      - name: Start local CPU music generator
+        run: bash scripts/setup-ace-cpu.sh
+      - name: Generate and render a 15-second test
+        env:
+          VIDEO_TITLE: ${{ inputs.title }}
+          MUSIC_MOOD: ${{ inputs.mood }}
+        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --cpu-preview --out ai-preview
+      - name: Show ACE-Step diagnostics
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/ace-step.log" ]; then
+            tail -120 "$RUNNER_TEMP/ace-step.log"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-ai-music-cpu-preview
+          path: ai-preview/
+          if-no-files-found: error
+          retention-days: 7
   render:
+    if: inputs.length != '15 seconds (GitHub CPU)'
     runs-on: [self-hosted, linux, ace-step]
     timeout-minutes: 300
     steps:

@@ -17,3 +17,7 @@ python -m scripts.ai_music --title "City After Midnight" \
   --mood "restrained noir jazz, brushed drums, electric piano, warm bass" \
   --minutes 5 --out ai-output
 ```
+
+## GitHub-hosted CPU test
+
+Select **15 seconds (GitHub CPU)** to generate a short instrumental cue on the standard Ubuntu runner. This experimental mode installs the CPU build of PyTorch and runs ACE-Step locally on the runner without a GPU, account secret, or music API subscription. Find the result in the `original-ai-music-cpu-preview` artifact. The five-minute and one-hour options use the GPU runner described above.

@@ -100,6 +100,7 @@ def main():
     parser.add_argument("--title", required=True)
     parser.add_argument("--mood", default="")
     parser.add_argument("--minutes", type=int, choices=(5, 60), default=5)
+    parser.add_argument("--cpu-preview", action="store_true", help="Generate one short cue on a CPU runner")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     title = " ".join(args.title.split())
@@ -109,7 +110,9 @@ def main():
 
     seed = int.from_bytes(hashlib.sha256(title.encode()).digest()[:8], "big")
     count, cue_length = (3, 110) if args.minutes == 5 else (16, 240)
-    seconds = args.minutes * 60
+    if args.cpu_preview:
+        count, cue_length = 1, 18
+    seconds = 15 if args.cpu_preview else args.minutes * 60
     client = ACEStep()
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ace-music-") as directory:
@@ -130,11 +133,12 @@ def main():
         render_video(mix, None, artwork, None, args.out / "original-music.mp4", seconds,
                      draft=False, audio_filter=loudness_filter(measure_loudness(mix)))
 
-    suffix = f" | {args.minutes} Min Original Cinematic Music"
+    length = "15 Sec" if args.cpu_preview else f"{args.minutes} Min"
+    suffix = f" | {length} Original Cinematic Music"
     (args.out / "youtube-title.txt").write_text(title[:100-len(suffix)].rstrip() + suffix + "\n",
                                                 encoding="utf-8")
     (args.out / "youtube-description.txt").write_text(
-        f"A {args.minutes}-minute mix of original AI-generated instrumental music.\n\n"
+        f"Original AI-generated instrumental music ({length.lower()}).\n\n"
         f"Mood and instrumentation: {mood}.\n\n"
         "Music generated with ACE-Step. Independent production with original abstract artwork.\n\n"
         "#CinematicMusic #InstrumentalMusic #AIMusic\n", encoding="utf-8")
