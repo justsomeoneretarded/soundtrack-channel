@@ -20,6 +20,8 @@ from soundtrack.common import FFMPEG, HEIGHT, RATE, WIDTH, font
 from soundtrack.video import render_video
 
 CPU_PREVIEW_SECONDS = 30
+HOUR_CUES = 16
+HOUR_CUE_SECONDS = 240
 CPU_FORM = ("two contrasting sections, A then B. First half: introduce a distinct piano motif "
             "over evolving minor chords and a slow synth pulse. At the midpoint, bring in "
             "syncopated metallic percussion, a deeper bass line, and a countermelody. "
@@ -46,13 +48,13 @@ class ACEStep:
             raise RuntimeError(f"ACE-Step rejected {path} (code {result.get('code')})")
         return result["data"]
 
-    def generate(self, mood, movement, duration, destination, seed):
+    def generate(self, mood, movement, duration, destination, seed, timeout=900):
         task = self.post("/release_task", {
             "prompt": f"Original instrumental music, {mood}, {movement}, cohesive palette, no vocals",
             "lyrics": "[Instrumental]", "task_type": "text2music", "audio_duration": duration,
             "batch_size": 1, "audio_format": "wav", "use_random_seed": False, "seed": seed,
         })["task_id"]
-        deadline = time.monotonic() + 900
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             rows = self.post("/query_result", {"task_id_list": [task]})
             if rows and rows[0]["status"] == 2:
@@ -67,7 +69,7 @@ class ACEStep:
                         shutil.copyfileobj(response, file)
                 return
             time.sleep(5)
-        raise TimeoutError(f"ACE-Step did not finish {destination.stem} within 15 minutes")
+        raise TimeoutError(f"ACE-Step did not finish {destination.stem} within {timeout // 60} minutes")
 
 
 def make_art(title, seed, output):
@@ -102,12 +104,60 @@ def make_art(title, seed, output):
     image.save(output, quality=92)
 
 
+def fingerprint(cue):
+    # Decode to a fixed PCM representation so headers and metadata cannot hide duplicates.
+    output = subprocess.run(FFMPEG + [
+        "-i", str(cue), "-map", "0:a:0", "-ac", "2", "-ar", str(RATE),
+        "-c:a", "pcm_s16le", "-f", "hash", "-hash", "sha256", "-",
+    ], check=True, capture_output=True, text=True).stdout.strip()
+    digest = output.removeprefix("SHA256=")
+    if len(digest) != 64:
+        raise RuntimeError("Could not fingerprint generated audio")
+    return digest
+
+
+def generate_unique(client, mood, movement, duration, cue, hashes, seeds, timeout=900):
+    for _ in range(3):
+        seed = secrets.randbelow(2**31 - 1)
+        while seed in seeds:
+            seed = secrets.randbelow(2**31 - 1)
+        seeds.add(seed)
+        client.generate(mood, movement, duration, cue, seed, timeout=timeout)
+        digest = fingerprint(cue)
+        if digest not in hashes:
+            hashes.add(digest)
+            return {"sha256": digest, "seed": seed}
+        print("Duplicate cue detected, generating a replacement.", flush=True)
+    raise RuntimeError("ACE-Step repeatedly returned a previously generated cue")
+
+
+def read_batches(directory, hashes, seeds):
+    cues, accepted = [], []
+    for index in range(HOUR_CUES):
+        batch = directory / f"ai-cue-{index}"
+        cue = batch / "cue.wav"
+        record = json.loads((batch / "cue.json").read_text(encoding="utf-8"))
+        digest = fingerprint(cue)
+        if digest != record["sha256"]:
+            raise RuntimeError(f"Cue {index + 1} failed fingerprint verification")
+        if digest in hashes or record["seed"] in seeds:
+            raise RuntimeError(f"Cue {index + 1} duplicates a current or previously published cue")
+        hashes.add(digest)
+        seeds.add(record["seed"])
+        cues.append(cue)
+        accepted.append(record)
+    return cues, accepted
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--title", required=True)
     parser.add_argument("--mood", default="")
     parser.add_argument("--minutes", type=int, choices=(5, 60), default=5)
     parser.add_argument("--cpu-preview", action="store_true", help="Generate one short cue on a CPU runner")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--cue-index", type=int, choices=range(HOUR_CUES), help="Generate one hosted batch")
+    mode.add_argument("--assemble", type=Path, help="Assemble all hosted batch artifacts")
     parser.add_argument("--history", type=Path, required=True, help="Persistent fingerprint registry directory")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -117,9 +167,14 @@ def main():
         parser.error("Use a title of 1–120 characters and a mood of up to 300 characters.")
 
     seed = int.from_bytes(hashlib.sha256(title.encode()).digest()[:8], "big")
-    count, cue_length = (3, 110) if args.minutes == 5 else (16, 240)
+    count, cue_length = (3, 110) if args.minutes == 5 else (HOUR_CUES, HOUR_CUE_SECONDS)
     if args.cpu_preview:
         count, cue_length = 1, CPU_PREVIEW_SECONDS + 3
+    if args.cpu_preview and (args.cue_index is not None or args.assemble):
+        parser.error("Hosted batches use the one-hour mode.")
+    if args.assemble:
+        count = HOUR_CUES
+        args.minutes = 60
     seconds = CPU_PREVIEW_SECONDS if args.cpu_preview else args.minutes * 60
     if not args.history.is_dir():
         parser.error("The persistent cue history directory must already exist.")
@@ -128,37 +183,27 @@ def main():
     seen_hashes = {cue["sha256"] for record in history for cue in record["cues"]}
     used_seeds = {cue["seed"] for record in history for cue in record["cues"]}
     accepted = []
-    client = ACEStep()
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.cue_index is not None:
+        movement = MOVEMENTS[args.cue_index * len(MOVEMENTS) // HOUR_CUES]
+        record = generate_unique(ACEStep(), mood, movement, HOUR_CUE_SECONDS,
+                                 args.out / "cue.wav", seen_hashes, used_seeds, timeout=5400)
+        (args.out / "cue.json").write_text(json.dumps(record), encoding="utf-8")
+        return
     with tempfile.TemporaryDirectory(prefix="ace-music-") as directory:
         scratch = Path(directory)
-        cues = []
-        for index in range(count):
-            print(f"Generating cue {index + 1}/{count}", flush=True)
-            cue = scratch / f"Cue {index + 1:02}.wav"
-            movement = CPU_FORM if args.cpu_preview else MOVEMENTS[index * len(MOVEMENTS) // count]
-            for _ in range(3):
-                cue_seed = secrets.randbelow(2**31 - 1)
-                while cue_seed in used_seeds:
-                    cue_seed = secrets.randbelow(2**31 - 1)
-                used_seeds.add(cue_seed)
-                client.generate(mood, movement, cue_length, cue, cue_seed)
-                # Compare decoded PCM, independent of file headers or metadata.
-                digest = subprocess.run(FFMPEG + [
-                    "-i", str(cue), "-map", "0:a:0", "-ac", "2", "-ar", str(RATE),
-                    "-f", "hash", "-hash", "sha256", "-",
-                ], check=True, capture_output=True, text=True).stdout.strip().removeprefix("SHA256=")
-                if len(digest) != 64:
-                    raise RuntimeError("Could not fingerprint generated audio")
-                if digest in seen_hashes:
-                    print("Duplicate cue detected, generating a replacement.", flush=True)
-                    continue
-                seen_hashes.add(digest)
-                accepted.append({"sha256": digest, "seed": cue_seed})
+        if args.assemble:
+            cues, accepted = read_batches(args.assemble, seen_hashes, used_seeds)
+        else:
+            cues = []
+            client = ACEStep()
+            for index in range(count):
+                print(f"Generating cue {index + 1}/{count}", flush=True)
+                cue = scratch / f"Cue {index + 1:02}.wav"
+                movement = CPU_FORM if args.cpu_preview else MOVEMENTS[index * len(MOVEMENTS) // count]
+                accepted.append(generate_unique(client, mood, movement, cue_length, cue,
+                                                seen_hashes, used_seeds))
                 cues.append(cue)
-                break
-            else:
-                raise RuntimeError("ACE-Step repeatedly returned a previously generated cue")
         sources, passages, credits = prepare(cues, [(cue.stem, "") for cue in cues], scratch)
         if len(credits) != count:
             raise RuntimeError(f"ACE-Step returned {len(credits)} usable cues out of {count}")

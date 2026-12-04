@@ -21,7 +21,7 @@ python -m scripts.ai_music --history ai-history --title "City After Midnight" \
 
 ## GitHub-hosted CPU test
 
-Select **30 seconds (GitHub CPU)** to generate a short instrumental cue on the standard Ubuntu runner. This experimental mode installs the CPU build of PyTorch and runs ACE-Step locally on the runner without a GPU, account secret, or music API subscription. Find the result in the `original-ai-music-cpu-preview` artifact. The five-minute and one-hour options use the GPU runner described above.
+Select **30 seconds (GitHub CPU)** to generate a short instrumental cue on the standard Ubuntu runner. This experimental mode installs the CPU build of PyTorch and runs ACE-Step locally on the runner without a GPU, account secret, or music API subscription. Find the result in the `original-ai-music-cpu-preview` artifact. The numeric five-minute and 60-minute options use the GPU runner described above.
 
 
 ## Keep each generation fresh
@@ -29,3 +29,10 @@ Select **30 seconds (GitHub CPU)** to generate a short instrumental cue on the s
 GitHub Actions uses the `ai-cue-history` branch as a durable registry of decoded-audio SHA-256 fingerprints and generation seeds. Keep that branch even after artifacts expire. Both preview and playlist jobs read the same history, generate fresh seeds, reject exact decoded-audio matches, and push new records before uploading an artifact. If a concurrent job changes the history first, the second push fails and the job uploads nothing. For local runs, reuse the same `--history` directory to keep a separate local history.
 
 Long mixes play freshly generated cues in sequence with crossfades. If there is insufficient fresh audio to fill the requested duration, the run fails before rendering. The registry starts when this feature is enabled. Older exports have no recorded cue fingerprints, and exact fingerprint checks cannot guarantee that two independently generated cues will sound different.
+
+
+## One hour on GitHub-hosted CPUs
+
+Select **60 minutes (GitHub CPU)** to generate 16 four-minute cues across standard Ubuntu jobs, with up to eight jobs running at once. The final job downloads the cue batches, verifies their fingerprints against each other and the most recent registry snapshot, then renders and publishes exactly one hour. The final artifact is named `original-ai-music-cpu-playlist`.
+
+If a batch job fails, rerun the failed jobs while the successful cue artifacts are still available. The final render starts only after every cue job succeeds, and fails before publishing if the fresh cues are too short or a duplicate is detected. Cue artifacts expire after three days. This mode benchmarks longer CPU generation and can take substantially longer than the short preview.

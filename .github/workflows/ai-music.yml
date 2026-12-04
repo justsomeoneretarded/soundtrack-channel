@@ -13,7 +13,7 @@ on:
       length:
         description: Preview first, then render the full mix
         type: choice
-        options: ['30 seconds (GitHub CPU)', '5', '60']
+        options: ['30 seconds (GitHub CPU)', '5', '60', '60 minutes (GitHub CPU)']
         default: '30 seconds (GitHub CPU)'
 permissions:
   contents: write
@@ -65,8 +65,107 @@ jobs:
           path: ai-preview/
           if-no-files-found: error
           retention-days: 7
+  cpu-cues:
+    if: inputs.length == '60 minutes (GitHub CPU)'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 275
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        cue: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Load published cue fingerprints
+        uses: actions/checkout@v4
+        with:
+          ref: ai-cue-history
+          path: .cue-history
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install video tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg fonts-dejavu-core
+          fi
+          python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
+      - name: Start local CPU music generator
+        run: bash scripts/setup-ace-cpu.sh
+      - name: Generate original cue
+        env:
+          VIDEO_TITLE: ${{ inputs.title }}
+          MUSIC_MOOD: ${{ inputs.mood }}
+          CUE_INDEX: ${{ matrix.cue }}
+        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --cue-index="$CUE_INDEX" --history .cue-history --out cue
+      - name: Show ACE-Step diagnostics
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/ace-step.log" ]; then
+            tail -120 "$RUNNER_TEMP/ace-step.log"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-cue-${{ matrix.cue }}
+          path: cue/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 3
+  cpu-playlist:
+    if: inputs.length == '60 minutes (GitHub CPU)'
+    needs: cpu-cues
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Load published cue fingerprints
+        uses: actions/checkout@v4
+        with:
+          ref: ai-cue-history
+          path: .cue-history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install video tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg fonts-dejavu-core
+          fi
+          python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ai-cue-*
+          path: batches/
+      - name: Verify cues and render the hour
+        env:
+          VIDEO_TITLE: ${{ inputs.title }}
+          MUSIC_MOOD: ${{ inputs.mood }}
+        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --assemble batches/ --history .cue-history --out ai-playlist
+      - name: Reserve cue fingerprints before publishing
+        run: |
+          git -C .cue-history add -- '*.json'
+          git -C .cue-history -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record AI cues for run $GITHUB_RUN_ID"
+          git -C .cue-history push origin HEAD:ai-cue-history
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-ai-music-cpu-playlist
+          path: ai-playlist/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
   render:
-    if: inputs.length != '30 seconds (GitHub CPU)'
+    if: inputs.length == '5' || inputs.length == '60'
     runs-on: [self-hosted, linux, ace-step]
     timeout-minutes: 300
     steps:
