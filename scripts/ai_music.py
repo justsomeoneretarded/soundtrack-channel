@@ -187,7 +187,7 @@ def main():
     if args.cue_index is not None:
         movement = MOVEMENTS[args.cue_index * len(MOVEMENTS) // HOUR_CUES]
         record = generate_unique(ACEStep(), mood, movement, HOUR_CUE_SECONDS,
-                                 args.out / "cue.wav", seen_hashes, used_seeds, timeout=5400)
+                                 args.out / "cue.wav", seen_hashes, used_seeds, timeout=7800)
         (args.out / "cue.json").write_text(json.dumps(record), encoding="utf-8")
         return
     with tempfile.TemporaryDirectory(prefix="ace-music-") as directory:
