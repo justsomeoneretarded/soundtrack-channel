@@ -13,13 +13,13 @@ on:
       length:
         description: Preview first, then render the full mix
         type: choice
-        options: ['15 seconds (GitHub CPU)', '5', '60']
-        default: '15 seconds (GitHub CPU)'
+        options: ['30 seconds (GitHub CPU)', '5', '60']
+        default: '30 seconds (GitHub CPU)'
 permissions:
   contents: read
 jobs:
   cpu-preview:
-    if: inputs.length == '15 seconds (GitHub CPU)'
+    if: inputs.length == '30 seconds (GitHub CPU)'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -38,7 +38,7 @@ jobs:
           python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
       - name: Start local CPU music generator
         run: bash scripts/setup-ace-cpu.sh
-      - name: Generate and render a 15-second test
+      - name: Generate and render a 30-second test
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
@@ -56,7 +56,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   render:
-    if: inputs.length != '15 seconds (GitHub CPU)'
+    if: inputs.length != '30 seconds (GitHub CPU)'
     runs-on: [self-hosted, linux, ace-step]
     timeout-minutes: 300
     steps:

@@ -61,14 +61,14 @@ def _picture_input(reel, backdrop, fps, start=0.0):
 
 
 def render_video(audio, reel, backdrop, text, output, seconds, draft,
-                 audio_filter="anull", metadata=None):
+                 audio_filter="anull", metadata=None, *, audio_fade_seconds=5):
     """reel: assembled MP4 of graded footage (or None to use `backdrop`).
     text: ffconcat list of full-frame RGBA text overlays, or None."""
     width, height, fps = frame_size(draft)
     picture, first = _picture_input(reel, backdrop, fps)
     inputs = [*picture, "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", str(audio)]
     graph = [f"[0:v]{first},fps={fps},settb=1/{fps},setpts=N,scale={width}:{height},setsar=1,format=yuv420p[picture]",
-             f"[1:a]{audio_filter},{STEREO},afade=t=out:st={max(0, seconds - 5)}:d=5[a]"]
+             f"[1:a]{audio_filter},{STEREO},afade=t=out:st={max(0, seconds - audio_fade_seconds)}:d={audio_fade_seconds}[a]"]
     layer, next_input = "picture", 2
     if text:
         # No fps filter on the image timeline: it would emit every held frame at once.

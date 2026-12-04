@@ -14,9 +14,14 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from soundtrack.audio import loudness_filter, measure_loudness, prepare, write_mix
-from soundtrack.common import HEIGHT, WIDTH, font
+from soundtrack.common import HEIGHT, RATE, WIDTH, font
 from soundtrack.video import render_video
 
+CPU_PREVIEW_SECONDS = 30
+CPU_FORM = ("two contrasting sections, A then B. First half: introduce a distinct piano motif "
+            "over evolving minor chords and a slow synth pulse. At the midpoint, bring in "
+            "syncopated metallic percussion, a deeper bass line, and a countermelody. "
+            "Vary the harmony, keep the rhythmic momentum through the final phrase")
 SERVER = "http://127.0.0.1:8001"
 DEFAULT_MOOD = "cinematic chamber ambient, felt piano, warm analog synths, soft strings, restrained percussion"
 MOVEMENTS = ("quiet opening with sparse motifs", "steady pulse and gentle momentum",
@@ -111,8 +116,8 @@ def main():
     seed = int.from_bytes(hashlib.sha256(title.encode()).digest()[:8], "big")
     count, cue_length = (3, 110) if args.minutes == 5 else (16, 240)
     if args.cpu_preview:
-        count, cue_length = 1, 18
-    seconds = 15 if args.cpu_preview else args.minutes * 60
+        count, cue_length = 1, CPU_PREVIEW_SECONDS + 3
+    seconds = CPU_PREVIEW_SECONDS if args.cpu_preview else args.minutes * 60
     client = ACEStep()
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ace-music-") as directory:
@@ -121,19 +126,28 @@ def main():
         for index in range(count):
             print(f"Generating cue {index + 1}/{count}", flush=True)
             cue = scratch / f"Cue {index + 1:02}.wav"
-            client.generate(mood, MOVEMENTS[index * len(MOVEMENTS) // count], cue_length, cue)
+            movement = CPU_FORM if args.cpu_preview else MOVEMENTS[index * len(MOVEMENTS) // count]
+            client.generate(mood, movement, cue_length, cue)
             cues.append(cue)
         sources, passages, credits = prepare(cues, [(cue.stem, "") for cue in cues], scratch)
         if len(credits) != count:
             raise RuntimeError(f"ACE-Step returned {len(credits)} usable cues out of {count}")
         mix = scratch / "mix.pcm"
-        write_mix(mix, sources, passages, seconds, random.Random(seed))
+        if args.cpu_preview:
+            # Keep the model's arrangement intact so the preview tests its musical structure.
+            frames = seconds * RATE
+            if len(sources[0]) < frames:
+                raise RuntimeError("ACE-Step returned less than 30 seconds of audio")
+            sources[0][:frames].tofile(mix)
+        else:
+            write_mix(mix, sources, passages, seconds, random.Random(seed))
         artwork = args.out / "thumbnail.jpg"
         make_art(title, seed, artwork)
         render_video(mix, None, artwork, None, args.out / "original-music.mp4", seconds,
-                     draft=False, audio_filter=loudness_filter(measure_loudness(mix)))
+                     draft=False, audio_filter=loudness_filter(measure_loudness(mix)),
+                     audio_fade_seconds=0.8 if args.cpu_preview else 5)
 
-    length = "15 Sec" if args.cpu_preview else f"{args.minutes} Min"
+    length = f"{CPU_PREVIEW_SECONDS} Sec" if args.cpu_preview else f"{args.minutes} Min"
     suffix = f" | {length} Original Cinematic Music"
     (args.out / "youtube-title.txt").write_text(title[:100-len(suffix)].rstrip() + suffix + "\n",
                                                 encoding="utf-8")
