@@ -16,7 +16,7 @@ on:
         options: ['30 seconds (GitHub CPU)', '5', '60']
         default: '30 seconds (GitHub CPU)'
 permissions:
-  contents: read
+  contents: write
 jobs:
   cpu-preview:
     if: inputs.length == '30 seconds (GitHub CPU)'
@@ -26,6 +26,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Load published cue fingerprints
+        uses: actions/checkout@v4
+        with:
+          ref: ai-cue-history
+          path: .cue-history
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -42,13 +47,18 @@ jobs:
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
-        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --cpu-preview --out ai-preview
+        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --cpu-preview --history .cue-history --out ai-preview
       - name: Show ACE-Step diagnostics
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/ace-step.log" ]; then
             tail -120 "$RUNNER_TEMP/ace-step.log"
           fi
+      - name: Reserve cue fingerprints before publishing
+        run: |
+          git -C .cue-history add -- '*.json'
+          git -C .cue-history -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record AI cues for run $GITHUB_RUN_ID"
+          git -C .cue-history push origin HEAD:ai-cue-history
       - uses: actions/upload-artifact@v4
         with:
           name: original-ai-music-cpu-preview
@@ -63,6 +73,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Load published cue fingerprints
+        uses: actions/checkout@v4
+        with:
+          ref: ai-cue-history
+          path: .cue-history
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -74,7 +89,12 @@ jobs:
           MUSIC_MINUTES: ${{ inputs.length }}
           ACESTEP_API_KEY: ${{ secrets.ACESTEP_API_KEY }}
         run: |
-          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --minutes="$MUSIC_MINUTES" --out "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --minutes="$MUSIC_MINUTES" --history .cue-history --out "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - name: Reserve cue fingerprints before publishing
+        run: |
+          git -C .cue-history add -- '*.json'
+          git -C .cue-history -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record AI cues for run $GITHUB_RUN_ID"
+          git -C .cue-history push origin HEAD:ai-cue-history
       - uses: actions/upload-artifact@v4
         with:
           name: original-ai-music

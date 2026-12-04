@@ -13,7 +13,8 @@ The workflow generates three cues for a preview or 16 cues for a full mix. It us
 The script can also run locally from the repository root with the ACE-Step server available and NumPy and Pillow installed.
 
 ```bash
-python -m scripts.ai_music --title "City After Midnight" \
+mkdir -p ai-history
+python -m scripts.ai_music --history ai-history --title "City After Midnight" \
   --mood "restrained noir jazz, brushed drums, electric piano, warm bass" \
   --minutes 5 --out ai-output
 ```
@@ -21,3 +22,10 @@ python -m scripts.ai_music --title "City After Midnight" \
 ## GitHub-hosted CPU test
 
 Select **30 seconds (GitHub CPU)** to generate a short instrumental cue on the standard Ubuntu runner. This experimental mode installs the CPU build of PyTorch and runs ACE-Step locally on the runner without a GPU, account secret, or music API subscription. Find the result in the `original-ai-music-cpu-preview` artifact. The five-minute and one-hour options use the GPU runner described above.
+
+
+## Keep each generation fresh
+
+GitHub Actions uses the `ai-cue-history` branch as a durable registry of decoded-audio SHA-256 fingerprints and generation seeds. Keep that branch even after artifacts expire. Both preview and playlist jobs read the same history, generate fresh seeds, reject exact decoded-audio matches, and push new records before uploading an artifact. If a concurrent job changes the history first, the second push fails and the job uploads nothing. For local runs, reuse the same `--history` directory to keep a separate local history.
+
+Long mixes play freshly generated cues in sequence with crossfades. If there is insufficient fresh audio to fill the requested duration, the run fails before rendering. The registry starts when this feature is enabled. Older exports have no recorded cue fingerprints, and exact fingerprint checks cannot guarantee that two independently generated cues will sound different.

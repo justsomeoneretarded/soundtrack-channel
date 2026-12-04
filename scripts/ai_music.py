@@ -5,7 +5,9 @@ import json
 import os
 from pathlib import Path
 import random
+import secrets
 import shutil
+import subprocess
 import tempfile
 import time
 from urllib.request import build_opener, ProxyHandler, Request
@@ -14,7 +16,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from soundtrack.audio import loudness_filter, measure_loudness, prepare, write_mix
-from soundtrack.common import HEIGHT, RATE, WIDTH, font
+from soundtrack.common import FFMPEG, HEIGHT, RATE, WIDTH, font
 from soundtrack.video import render_video
 
 CPU_PREVIEW_SECONDS = 30
@@ -44,11 +46,11 @@ class ACEStep:
             raise RuntimeError(f"ACE-Step rejected {path} (code {result.get('code')})")
         return result["data"]
 
-    def generate(self, mood, movement, duration, destination):
+    def generate(self, mood, movement, duration, destination, seed):
         task = self.post("/release_task", {
             "prompt": f"Original instrumental music, {mood}, {movement}, cohesive palette, no vocals",
             "lyrics": "[Instrumental]", "task_type": "text2music", "audio_duration": duration,
-            "batch_size": 1, "audio_format": "wav",
+            "batch_size": 1, "audio_format": "wav", "use_random_seed": False, "seed": seed,
         })["task_id"]
         deadline = time.monotonic() + 900
         while time.monotonic() < deadline:
@@ -106,6 +108,7 @@ def main():
     parser.add_argument("--mood", default="")
     parser.add_argument("--minutes", type=int, choices=(5, 60), default=5)
     parser.add_argument("--cpu-preview", action="store_true", help="Generate one short cue on a CPU runner")
+    parser.add_argument("--history", type=Path, required=True, help="Persistent fingerprint registry directory")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     title = " ".join(args.title.split())
@@ -118,6 +121,13 @@ def main():
     if args.cpu_preview:
         count, cue_length = 1, CPU_PREVIEW_SECONDS + 3
     seconds = CPU_PREVIEW_SECONDS if args.cpu_preview else args.minutes * 60
+    if not args.history.is_dir():
+        parser.error("The persistent cue history directory must already exist.")
+    history = [json.loads(path.read_text(encoding="utf-8"))
+               for path in sorted(args.history.glob("*.json"))]
+    seen_hashes = {cue["sha256"] for record in history for cue in record["cues"]}
+    used_seeds = {cue["seed"] for record in history for cue in record["cues"]}
+    accepted = []
     client = ACEStep()
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ace-music-") as directory:
@@ -127,8 +137,28 @@ def main():
             print(f"Generating cue {index + 1}/{count}", flush=True)
             cue = scratch / f"Cue {index + 1:02}.wav"
             movement = CPU_FORM if args.cpu_preview else MOVEMENTS[index * len(MOVEMENTS) // count]
-            client.generate(mood, movement, cue_length, cue)
-            cues.append(cue)
+            for _ in range(3):
+                cue_seed = secrets.randbelow(2**31 - 1)
+                while cue_seed in used_seeds:
+                    cue_seed = secrets.randbelow(2**31 - 1)
+                used_seeds.add(cue_seed)
+                client.generate(mood, movement, cue_length, cue, cue_seed)
+                # Compare decoded PCM, independent of file headers or metadata.
+                digest = subprocess.run(FFMPEG + [
+                    "-i", str(cue), "-map", "0:a:0", "-ac", "2", "-ar", str(RATE),
+                    "-f", "hash", "-hash", "sha256", "-",
+                ], check=True, capture_output=True, text=True).stdout.strip().removeprefix("SHA256=")
+                if len(digest) != 64:
+                    raise RuntimeError("Could not fingerprint generated audio")
+                if digest in seen_hashes:
+                    print("Duplicate cue detected, generating a replacement.", flush=True)
+                    continue
+                seen_hashes.add(digest)
+                accepted.append({"sha256": digest, "seed": cue_seed})
+                cues.append(cue)
+                break
+            else:
+                raise RuntimeError("ACE-Step repeatedly returned a previously generated cue")
         sources, passages, credits = prepare(cues, [(cue.stem, "") for cue in cues], scratch)
         if len(credits) != count:
             raise RuntimeError(f"ACE-Step returned {len(credits)} usable cues out of {count}")
@@ -140,12 +170,22 @@ def main():
                 raise RuntimeError("ACE-Step returned less than 30 seconds of audio")
             sources[0][:frames].tofile(mix)
         else:
-            write_mix(mix, sources, passages, seconds, random.Random(seed))
+            # Album mode consumes each passage in order. Reserve the maximum overlap at
+            # each cue boundary so the arranger cannot wrap back to earlier material.
+            available = sum(p.end - p.start for p in passages) - 4 * RATE * (len(sources) - 1)
+            if available < seconds * RATE:
+                raise RuntimeError("Generated audio is too short for a mix without repeats")
+            write_mix(mix, sources, passages, seconds, random.Random(accepted[0]["seed"]), style="album")
         artwork = args.out / "thumbnail.jpg"
         make_art(title, seed, artwork)
         render_video(mix, None, artwork, None, args.out / "original-music.mp4", seconds,
                      draft=False, audio_filter=loudness_filter(measure_loudness(mix)),
                      audio_fade_seconds=0.8 if args.cpu_preview else 5)
+
+    record = args.history / f"{accepted[0]['seed']}.json"
+    with record.open("x", encoding="utf-8") as file:
+        json.dump({"cues": accepted}, file, indent=2)
+        file.write("\n")
 
     length = f"{CPU_PREVIEW_SECONDS} Sec" if args.cpu_preview else f"{args.minutes} Min"
     suffix = f" | {length} Original Cinematic Music"
