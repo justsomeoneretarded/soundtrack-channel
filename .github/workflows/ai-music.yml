@@ -15,6 +15,10 @@ on:
         type: choice
         options: ['30 seconds (GitHub CPU)', '5', '60', '60 minutes (GitHub CPU)']
         default: '30 seconds (GitHub CPU)'
+      recovery_run:
+        description: Optional earlier hosted hour run ID whose unexpired cues should be reused
+        type: string
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -65,8 +69,58 @@ jobs:
           path: ai-preview/
           if-no-files-found: error
           retention-days: 7
-  cpu-cues:
+  cpu-plan:
     if: inputs.length == '60 minutes (GitHub CPU)'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 20
+    outputs:
+      missing: ${{ steps.plan.outputs.missing }}
+      recovered: ${{ steps.plan.outputs.recovered }}
+    steps:
+      - name: Preserve available cues and plan missing jobs
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_RUN: ${{ inputs.recovery_run }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          mkdir recovered
+          saved='[]'
+          if [[ -n "$RECOVERY_RUN" ]]; then
+            if [[ ! "$RECOVERY_RUN" =~ ^[0-9]+$ ]]; then
+              echo "::error::Enter a numeric recovery run ID."
+              exit 1
+            fi
+            saved=$(gh api "repos/$REPOSITORY/actions/runs/$RECOVERY_RUN/artifacts?per_page=100" --jq               '[.artifacts[] | select(.expired == false and (.name | test("^ai-cue-([0-9]|1[0-5])$"))) | (.name | split("-") | last | tonumber)] | unique')
+            if [[ "$saved" == '[]' ]]; then
+              echo "::error::The recovery run has no unexpired cue artifacts."
+              exit 1
+            fi
+            for index in $(jq -r '.[]' <<<"$saved"); do
+              gh run download "$RECOVERY_RUN" --repo "$REPOSITORY" --name "ai-cue-$index" --dir "recovered/ai-cue-$index"
+              test -s "recovered/ai-cue-$index/cue.wav"
+              test -s "recovered/ai-cue-$index/cue.json"
+            done
+          fi
+          missing=$(jq -cn --argjson saved "$saved" '[range(16)] - $saved')
+          echo "Preserved cue indexes: $saved. Missing cue indexes: $missing."
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+          echo "recovered=$(jq -r length <<<"$saved")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.recovered != '0'
+        with:
+          name: ai-recovered-cues
+          path: recovered/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+  cpu-cues:
+    needs: cpu-plan
+    if: needs.cpu-plan.outputs.missing != '[]'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -75,7 +129,7 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        cue: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        cue: ${{ fromJSON(needs.cpu-plan.outputs.missing) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -121,8 +175,10 @@ jobs:
           overwrite: true
           retention-days: 3
   cpu-playlist:
-    if: inputs.length == '60 minutes (GitHub CPU)'
-    needs: cpu-cues
+    if: |
+      !cancelled() && needs.cpu-plan.result == 'success' &&
+      (needs.cpu-cues.result == 'success' || needs.cpu-plan.outputs.missing == '[]')
+    needs: [cpu-plan, cpu-cues]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -145,6 +201,12 @@ jobs:
           fi
           python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
       - uses: actions/download-artifact@v4
+        if: needs.cpu-plan.outputs.recovered != '0'
+        with:
+          name: ai-recovered-cues
+          path: batches/
+      - uses: actions/download-artifact@v4
+        if: needs.cpu-plan.outputs.missing != '[]'
         with:
           pattern: ai-cue-*
           path: batches/
