@@ -19,6 +19,10 @@ on:
         description: Optional earlier hosted hour run ID whose unexpired cues should be reused
         type: string
         default: ''
+      remaster:
+        description: Re-render the exact registered playlist from the recovery run
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
@@ -85,6 +89,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RECOVERY_RUN: ${{ inputs.recovery_run }}
+          REMASTER: ${{ inputs.remaster }}
           REPOSITORY: ${{ github.repository }}
         run: |
           mkdir recovered
@@ -94,18 +99,29 @@ jobs:
               echo "::error::Enter a numeric recovery run ID."
               exit 1
             fi
-            saved=$(gh api "repos/$REPOSITORY/actions/runs/$RECOVERY_RUN/artifacts?per_page=100" --jq               '[.artifacts[] | select(.expired == false and (.name | test("^ai-cue-([0-9]|1[0-5])$"))) | (.name | split("-") | last | tonumber)] | unique')
+            artifacts=$(gh api "repos/$REPOSITORY/actions/runs/$RECOVERY_RUN/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired == false) | .name]')
+            if jq -e 'index("ai-recovered-cues") != null' <<<"$artifacts" >/dev/null; then
+              gh run download "$RECOVERY_RUN" --repo "$REPOSITORY" --name ai-recovered-cues --dir recovered
+            fi
+            direct=$(jq -r '.[] | select(test("^ai-cue-([0-9]|1[0-5])$"))' <<<"$artifacts")
+            for name in $direct; do
+              gh run download "$RECOVERY_RUN" --repo "$REPOSITORY" --name "$name" --dir "recovered/$name"
+            done
+            saved=$(for index in {0..15}; do
+              if [[ -s "recovered/ai-cue-$index/cue.wav" && -s "recovered/ai-cue-$index/cue.json" ]]; then
+                echo "$index"
+              fi
+            done | jq -cs .)
             if [[ "$saved" == '[]' ]]; then
               echo "::error::The recovery run has no unexpired cue artifacts."
               exit 1
             fi
-            for index in $(jq -r '.[]' <<<"$saved"); do
-              gh run download "$RECOVERY_RUN" --repo "$REPOSITORY" --name "ai-cue-$index" --dir "recovered/ai-cue-$index"
-              test -s "recovered/ai-cue-$index/cue.wav"
-              test -s "recovered/ai-cue-$index/cue.json"
-            done
           fi
           missing=$(jq -cn --argjson saved "$saved" '[range(16)] - $saved')
+          if [[ "$REMASTER" == true && "$missing" != '[]' ]]; then
+            echo "::error::A remaster requires all 16 previously generated cues."
+            exit 1
+          fi
           echo "Preserved cue indexes: $saved. Missing cue indexes: $missing."
           echo "missing=$missing" >> "$GITHUB_OUTPUT"
           echo "recovered=$(jq -r length <<<"$saved")" >> "$GITHUB_OUTPUT"
@@ -214,8 +230,13 @@ jobs:
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
-        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --assemble batches/ --history .cue-history --out ai-playlist
+          REMASTER: ${{ inputs.remaster }}
+        run: |
+          extra=()
+          if [[ "$REMASTER" == true ]]; then extra+=(--remaster); fi
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --assemble batches/ --history .cue-history --out ai-playlist "${extra[@]}"
       - name: Reserve cue fingerprints before publishing
+        if: inputs.remaster == false
         run: |
           git -C .cue-history add -- '*.json'
           git -C .cue-history -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record AI cues for run $GITHUB_RUN_ID"

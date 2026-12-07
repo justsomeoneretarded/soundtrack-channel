@@ -61,7 +61,7 @@ def _picture_input(reel, backdrop, fps, start=0.0):
 
 
 def render_video(audio, reel, backdrop, text, output, seconds, draft,
-                 audio_filter="anull", metadata=None, *, audio_fade_seconds=5):
+                 audio_filter="anull", metadata=None, *, audio_fade_seconds=5, eclipse=None):
     """reel: assembled MP4 of graded footage (or None to use `backdrop`).
     text: ffconcat list of full-frame RGBA text overlays, or None."""
     width, height, fps = frame_size(draft)
@@ -70,6 +70,20 @@ def render_video(audio, reel, backdrop, text, output, seconds, draft,
     graph = [f"[0:v]{first},fps={fps},settb=1/{fps},setpts=N,scale={width}:{height},setsar=1,format=yuv420p[picture]",
              f"[1:a]{audio_filter},{STEREO},afade=t=out:st={max(0, seconds - audio_fade_seconds)}:d={audio_fade_seconds}[a]"]
     layer, next_input = "picture", 2
+    if eclipse:
+        disc = round(width * 0.375)
+        wave_width = 1000 if fps == 24 else 500
+        inputs += ["-framerate", str(fps), "-i", str(eclipse)]
+        graph[1] = f"[1:a]asplit[score][meter];[score]" + graph[1].split("]", 1)[1]
+        graph += [
+            f"[{next_input}:v]scale={disc}:{disc},format=yuva420p[disc]",
+            "[picture][disc]overlay=x='W*0.73-w/2+W*0.017*sin(t/16)':"
+            "y='H*0.45-h/2+H*0.028*sin(t/21)'[orbit]",
+            f"[meter]aformat=channel_layouts=mono,showwaves=s={wave_width}x{height//10}:"
+            f"r={fps}:mode=cline:scale=sqrt:draw=full:colors=0x74efb7,format=rgba[wave]",
+            "[orbit][wave]overlay=x=(W-w)/2:y=H-h-H*0.065:eof_action=pass[animated]",
+        ]
+        layer, next_input = "animated", next_input + 1
     if text:
         # No fps filter on the image timeline: it would emit every held frame at once.
         inputs += ["-f", "concat", "-safe", "0", "-i", str(text)]

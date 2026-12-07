@@ -36,3 +36,9 @@ Long mixes play freshly generated cues in sequence with crossfades. If there is 
 Select **60 minutes (GitHub CPU)** to generate 16 four-minute cues across standard Ubuntu jobs, with up to eight jobs running at once. The final job downloads the cue batches, verifies their fingerprints against each other and the most recent registry snapshot, then renders and publishes exactly one hour. The final artifact is named `original-ai-music-cpu-playlist`.
 
 If a batch job fails, rerun the failed jobs while the successful cue artifacts are still available. The final render starts only after every cue job succeeds, and fails before publishing if the fresh cues are too short or a duplicate is detected. Cue artifacts expire after three days. This mode benchmarks longer CPU generation and can take substantially longer than the short preview.
+
+## Arrangement, visuals, and chapters
+
+The playlist orders cues along a quiet-to-full-to-quiet intensity curve, with a reflective dip midway. It uses estimated pulse and pitch-class content to favor compatible joins, shortens sustained near-silence within cues, and crossfades without reusing audio. The MP4 includes a drifting eclipse and an audio-reactive waveform. Multi-cue exports include embedded chapters and matching YouTube timestamps.
+
+To revise a published hosted playlist while its batches remain available, select **60 minutes (GitHub CPU)**, enter its completed run ID as **recovery_run**, and enable **remaster**. This requires an exact match to one registered cue batch and creates a new edit of that playlist. Regular generation runs still reject previously published cues.

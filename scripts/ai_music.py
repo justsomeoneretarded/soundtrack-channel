@@ -18,6 +18,9 @@ from PIL import Image, ImageDraw
 from soundtrack.audio import loudness_filter, measure_loudness, prepare, write_mix
 from soundtrack.common import FFMPEG, HEIGHT, RATE, WIDTH, font
 from soundtrack.video import render_video
+from soundtrack.metadata import write_ffmetadata
+
+from scripts.ai_arrangement import order_passages
 
 CPU_PREVIEW_SECONDS = 30
 HOUR_CUES = 16
@@ -72,7 +75,7 @@ class ACEStep:
         raise TimeoutError(f"ACE-Step did not finish {destination.stem} within {timeout // 60} minutes")
 
 
-def make_art(title, seed, output):
+def make_art(title, seed, output, backdrop, eclipse):
     y, x = np.mgrid[0:HEIGHT, 0:WIDTH]
     generator = np.random.default_rng(seed)
     color = np.array([59, 118, 130]) if seed % 2 else np.array([104, 67, 140])
@@ -81,9 +84,6 @@ def make_art(title, seed, output):
     draw = ImageDraw.Draw(image, "RGBA")
     for x, y in generator.integers([0, 0], [WIDTH, HEIGHT], size=(180, 2)):
         draw.point((int(x), int(y)), fill=(208, 235, 248, 125))
-    for radius in (135, 146, 170, 212):
-        draw.ellipse((930-radius, 325-radius, 930+radius, 325+radius),
-                     outline=(173, 224, 240, 126 if radius == 135 else 62), width=2)
     draw.text((76, 182), "ORIGINAL CINEMATIC MUSIC", font=font("DejaVuSans.ttf", 23),
               fill=(169, 220, 231))
     for size in range(66, 29, -2):
@@ -101,6 +101,15 @@ def make_art(title, seed, output):
         while face.getlength(line) > 660:
             line = line[:-2] + "…"
         draw.text((72, 231 + index * (size + 8)), line, font=face, fill=(242, 245, 249))
+    image.save(backdrop)
+    rings = Image.new("RGBA", (480, 480))
+    ring_draw = ImageDraw.Draw(rings)
+    for radius in (135, 146, 170, 212):
+        ring_draw.ellipse((240-radius, 240-radius, 240+radius, 240+radius),
+                          outline=(173, 224, 240, 164 if radius == 135 else 82), width=2)
+    ring_draw.ellipse((102, 233, 114, 245), fill=(173, 224, 240, 220))
+    rings.save(eclipse)
+    image.paste(rings, (694, 84), rings)
     image.save(output, quality=92)
 
 
@@ -158,6 +167,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--cue-index", type=int, choices=range(HOUR_CUES), help="Generate one hosted batch")
     mode.add_argument("--assemble", type=Path, help="Assemble all hosted batch artifacts")
+    parser.add_argument("--remaster", action="store_true", help="Re-render one exact, registered cue batch")
     parser.add_argument("--history", type=Path, required=True, help="Persistent fingerprint registry directory")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -172,6 +182,8 @@ def main():
         count, cue_length = 1, CPU_PREVIEW_SECONDS + 3
     if args.cpu_preview and (args.cue_index is not None or args.assemble):
         parser.error("Hosted batches use the one-hour mode.")
+    if args.remaster and not args.assemble:
+        parser.error("Remastering requires a complete previously registered batch.")
     if args.assemble:
         count = HOUR_CUES
         args.minutes = 60
@@ -192,7 +204,11 @@ def main():
         return
     with tempfile.TemporaryDirectory(prefix="ace-music-") as directory:
         scratch = Path(directory)
-        if args.assemble:
+        if args.remaster:
+            cues, accepted = read_batches(args.assemble, set(), set())
+            if not any(record["cues"] == accepted for record in history):
+                raise RuntimeError("Remaster requires the exact cue batch from one registered playlist")
+        elif args.assemble:
             cues, accepted = read_batches(args.assemble, seen_hashes, used_seeds)
         else:
             cues = []
@@ -215,32 +231,41 @@ def main():
                 raise RuntimeError("ACE-Step returned less than 30 seconds of audio")
             sources[0][:frames].tofile(mix)
         else:
-            # Album mode consumes each passage in order. Reserve the maximum overlap at
-            # each cue boundary so the arranger cannot wrap back to earlier material.
-            available = sum(p.end - p.start for p in passages) - 4 * RATE * (len(sources) - 1)
+            ordered, available = order_passages(sources, passages)
             if available < seconds * RATE:
-                raise RuntimeError("Generated audio is too short for a mix without repeats")
-            write_mix(mix, sources, passages, seconds, random.Random(accepted[0]["seed"]), style="album")
+                raise RuntimeError("Generated audio is too short for a mix without repeats after trimming quiet gaps")
+            timeline = write_mix(mix, sources, ordered, seconds,
+                                 random.Random(accepted[0]["seed"]), style="album")
+        chapter_list = [] if args.cpu_preview else [
+            (start, f"Cue {index + 1:02}") for index, (start, _) in enumerate(timeline)
+        ]
+        metadata = write_ffmetadata(scratch / "chapters.txt", title, chapter_list, seconds) if chapter_list else None
         artwork = args.out / "thumbnail.jpg"
-        make_art(title, seed, artwork)
-        render_video(mix, None, artwork, None, args.out / "original-music.mp4", seconds,
-                     draft=False, audio_filter=loudness_filter(measure_loudness(mix)),
-                     audio_fade_seconds=0.8 if args.cpu_preview else 5)
+        backdrop, eclipse = scratch / "backdrop.png", scratch / "eclipse.png"
+        make_art(title, seed, artwork, backdrop, eclipse)
+        render_video(mix, None, backdrop, None, args.out / "original-music.mp4", seconds,
+                     draft=False, audio_filter=loudness_filter(measure_loudness(mix)), metadata=metadata,
+                     audio_fade_seconds=0.8 if args.cpu_preview else 5, eclipse=eclipse)
 
-    record = args.history / f"{accepted[0]['seed']}.json"
-    with record.open("x", encoding="utf-8") as file:
-        json.dump({"cues": accepted}, file, indent=2)
-        file.write("\n")
+    if not args.remaster:
+        record = args.history / f"{accepted[0]['seed']}.json"
+        with record.open("x", encoding="utf-8") as file:
+            json.dump({"cues": accepted}, file, indent=2)
+            file.write("\n")
 
     length = f"{CPU_PREVIEW_SECONDS} Sec" if args.cpu_preview else f"{args.minutes} Min"
     suffix = f" | {length} Original Cinematic Music"
     (args.out / "youtube-title.txt").write_text(title[:100-len(suffix)].rstrip() + suffix + "\n",
                                                 encoding="utf-8")
+    chapter_text = "".join(
+        f"{int(start) // 60}:{int(start) % 60:02} {label}\n" for start, label in chapter_list
+    ) if len(chapter_list) >= 3 else ""
     (args.out / "youtube-description.txt").write_text(
         f"Original AI-generated instrumental music ({length.lower()}).\n\n"
         f"Mood and instrumentation: {mood}.\n\n"
         "Music generated with ACE-Step. Independent production with original abstract artwork.\n\n"
-        "#CinematicMusic #InstrumentalMusic #AIMusic\n", encoding="utf-8")
+        + (f"Chapters\n{chapter_text}\n" if chapter_text else "")
+        + "#CinematicMusic #InstrumentalMusic #AIMusic\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
