@@ -12,28 +12,38 @@ import tempfile
 import time
 from urllib.request import build_opener, ProxyHandler, Request
 
-import numpy as np
-from PIL import Image, ImageDraw
-
 from soundtrack.audio import loudness_filter, measure_loudness, prepare, write_mix
-from soundtrack.common import FFMPEG, HEIGHT, RATE, WIDTH, font
+from soundtrack.common import FFMPEG, RATE
 from soundtrack.video import render_video
 from soundtrack.metadata import write_ffmetadata
 
 from scripts.ai_arrangement import order_passages
+from scripts.ai_visuals import film_presentation
 
 CPU_PREVIEW_SECONDS = 30
 HOUR_CUES = 16
 HOUR_CUE_SECONDS = 240
-CPU_FORM = ("two contrasting sections, A then B. First half: introduce a distinct piano motif "
-            "over evolving minor chords and a slow synth pulse. At the midpoint, bring in "
-            "syncopated metallic percussion, a deeper bass line, and a countermelody. "
-            "Vary the harmony, keep the rhythmic momentum through the final phrase")
+CPU_FORM = ("clear A/B form in thirty seconds: A presents a four-note motif over changing "
+            "minor ninth and suspended chords; B adds a syncopated drum pattern, moving bass "
+            "and a contrasting countermelody. Vary the voicings, accents and orchestration")
 SERVER = "http://127.0.0.1:8001"
 DEFAULT_MOOD = "cinematic chamber ambient, felt piano, warm analog synths, soft strings, restrained percussion"
-MOVEMENTS = ("quiet opening with sparse motifs", "steady pulse and gentle momentum",
-             "wide harmonies and a fuller arrangement", "spacious reflective interlude",
-             "gradual rise to a warm climax", "soft closing with a clear resolution")
+MOVEMENTS = (
+    "A–B–A form; open with a memorable motif and pedal tone, then reharmonize the motif over moving bass",
+    "interlocking syncopation and a pulsing bass ostinato; introduce a new melody with call and response",
+    "contrasting bridge with chromatic inner voices and evolving chord inversions, then reprise the opening",
+    "half-time middle section; change the rhythmic accents and develop the theme with a countermelody",
+    "layered climactic section; build from polyrhythmic percussion and rising harmony to a full ensemble",
+    "reprise and coda; transform the theme, thin the texture in stages, resolve on a clear final cadence",
+)
+CONTRASTS = ("use suspended and added-note voicings", "trade the motif between lead instruments",
+             "change the bass pattern and drum accents between sections", "vary dynamics with a contrasting bridge")
+
+
+def cue_movement(index, count):
+    phase = MOVEMENTS[index * len(MOVEMENTS) // count]
+    return f"{phase}; {CONTRASTS[index % len(CONTRASTS)]}; introduce a new idea before repeating a phrase"
+
 
 
 class ACEStep:
@@ -73,44 +83,6 @@ class ACEStep:
                 return
             time.sleep(5)
         raise TimeoutError(f"ACE-Step did not finish {destination.stem} within {timeout // 60} minutes")
-
-
-def make_art(title, seed, output, backdrop, eclipse):
-    y, x = np.mgrid[0:HEIGHT, 0:WIDTH]
-    generator = np.random.default_rng(seed)
-    color = np.array([59, 118, 130]) if seed % 2 else np.array([104, 67, 140])
-    glow = np.exp(-((x - 930) / 400) ** 2 - ((y - 300) / 280) ** 2)
-    image = Image.fromarray(np.uint8(np.clip([8, 13, 26] + glow[..., None] * color, 0, 255)))
-    draw = ImageDraw.Draw(image, "RGBA")
-    for x, y in generator.integers([0, 0], [WIDTH, HEIGHT], size=(180, 2)):
-        draw.point((int(x), int(y)), fill=(208, 235, 248, 125))
-    draw.text((76, 182), "ORIGINAL CINEMATIC MUSIC", font=font("DejaVuSans.ttf", 23),
-              fill=(169, 220, 231))
-    for size in range(66, 29, -2):
-        face = font("DejaVuSans-Bold.ttf", size)
-        lines = [""]
-        for word in title.split():
-            joined = (lines[-1] + " " + word).strip()
-            if lines[-1] and face.getlength(joined) > 660:
-                lines.append(word)
-            else:
-                lines[-1] = joined
-        if len(lines) <= 4 and max(map(face.getlength, lines)) <= 660:
-            break
-    for index, line in enumerate(lines[:4]):
-        while face.getlength(line) > 660:
-            line = line[:-2] + "…"
-        draw.text((72, 231 + index * (size + 8)), line, font=face, fill=(242, 245, 249))
-    image.save(backdrop)
-    rings = Image.new("RGBA", (480, 480))
-    ring_draw = ImageDraw.Draw(rings)
-    for radius in (135, 146, 170, 212):
-        ring_draw.ellipse((240-radius, 240-radius, 240+radius, 240+radius),
-                          outline=(173, 224, 240, 164 if radius == 135 else 82), width=2)
-    ring_draw.ellipse((102, 233, 114, 245), fill=(173, 224, 240, 220))
-    rings.save(eclipse)
-    image.paste(rings, (694, 84), rings)
-    image.save(output, quality=92)
 
 
 def fingerprint(cue):
@@ -168,6 +140,7 @@ def main():
     mode.add_argument("--cue-index", type=int, choices=range(HOUR_CUES), help="Generate one hosted batch")
     mode.add_argument("--assemble", type=Path, help="Assemble all hosted batch artifacts")
     parser.add_argument("--remaster", action="store_true", help="Re-render one exact, registered cue batch")
+    parser.add_argument("--clips", nargs="+", type=Path, help="Local video clips for the film reel")
     parser.add_argument("--history", type=Path, required=True, help="Persistent fingerprint registry directory")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -197,7 +170,7 @@ def main():
     accepted = []
     args.out.mkdir(parents=True, exist_ok=True)
     if args.cue_index is not None:
-        movement = MOVEMENTS[args.cue_index * len(MOVEMENTS) // HOUR_CUES]
+        movement = cue_movement(args.cue_index, HOUR_CUES)
         record = generate_unique(ACEStep(), mood, movement, HOUR_CUE_SECONDS,
                                  args.out / "cue.wav", seen_hashes, used_seeds, timeout=7800)
         (args.out / "cue.json").write_text(json.dumps(record), encoding="utf-8")
@@ -216,7 +189,7 @@ def main():
             for index in range(count):
                 print(f"Generating cue {index + 1}/{count}", flush=True)
                 cue = scratch / f"Cue {index + 1:02}.wav"
-                movement = CPU_FORM if args.cpu_preview else MOVEMENTS[index * len(MOVEMENTS) // count]
+                movement = CPU_FORM if args.cpu_preview else cue_movement(index, count)
                 accepted.append(generate_unique(client, mood, movement, cue_length, cue,
                                                 seen_hashes, used_seeds))
                 cues.append(cue)
@@ -240,12 +213,11 @@ def main():
             (start, f"Cue {index + 1:02}") for index, (start, _) in enumerate(timeline)
         ]
         metadata = write_ffmetadata(scratch / "chapters.txt", title, chapter_list, seconds) if chapter_list else None
-        artwork = args.out / "thumbnail.jpg"
-        backdrop, eclipse = scratch / "backdrop.png", scratch / "eclipse.png"
-        make_art(title, seed, artwork, backdrop, eclipse)
-        render_video(mix, None, backdrop, None, args.out / "original-music.mp4", seconds,
+        reel, backdrop, text, visual_credits = film_presentation(
+            title, seed, seconds, chapter_list, args.out, scratch, clips=args.clips)
+        render_video(mix, reel, backdrop, text, args.out / "original-music.mp4", seconds,
                      draft=False, audio_filter=loudness_filter(measure_loudness(mix)), metadata=metadata,
-                     audio_fade_seconds=0.8 if args.cpu_preview else 5, eclipse=eclipse)
+                     audio_fade_seconds=0.8 if args.cpu_preview else 5)
 
     if not args.remaster:
         record = args.history / f"{accepted[0]['seed']}.json"
@@ -260,11 +232,13 @@ def main():
     chapter_text = "".join(
         f"{int(start) // 60}:{int(start) % 60:02} {label}\n" for start, label in chapter_list
     ) if len(chapter_list) >= 3 else ""
+    visual_text = "\n".join(f"{name} — {url}" if url else name for name, url in visual_credits)
     (args.out / "youtube-description.txt").write_text(
         f"Original AI-generated instrumental music ({length.lower()}).\n\n"
         f"Mood and instrumentation: {mood}.\n\n"
-        "Music generated with ACE-Step. Independent production with original abstract artwork.\n\n"
+        "Music generated with ACE-Step. Independent edit featuring film footage.\n\n"
         + (f"Chapters\n{chapter_text}\n" if chapter_text else "")
+        + f"Visual sources\n{visual_text}\n\n"
         + "#CinematicMusic #InstrumentalMusic #AIMusic\n", encoding="utf-8")
 
 

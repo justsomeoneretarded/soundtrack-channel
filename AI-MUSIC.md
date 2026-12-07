@@ -8,9 +8,9 @@ This is a manual workflow for a five-minute preview or a 60-minute cinematic ins
 2. Register that machine as a GitHub Actions self-hosted runner with the custom label `ace-step`. Install FFmpeg, FFprobe, and DejaVu Sans fonts on the runner. If the API requires authentication, configure an `ACESTEP_API_KEY` repository secret matching the server.
 3. In **Actions → Render original AI music → Run workflow**, enter a title. Use the default five-minute preview to judge the cues and transitions before making an hour. Download the `original-ai-music` artifact.
 
-The workflow generates three cues for a preview or 16 cues for a full mix. It uses generated audio and original abstract artwork and exports an MP4, thumbnail, YouTube title, and YouTube description. It sends the mood brief to the local model. Use a descriptive mood and instrumentation rather than asking it to copy a film score. Check the license of the checkpoint you install for your intended use.
+The workflow generates three cues for a preview or 16 cues for a full mix. It uses AI-generated audio and the soundtrack workflow’s film imagery and exports an MP4, thumbnail, YouTube title, and YouTube description. It sends the mood brief to the local model along with cue-specific form, harmony, rhythmic changes, and orchestration instructions. Use a descriptive mood and instrumentation rather than asking it to copy a film score. Check the license of the checkpoint you install for your intended use.
 
-The script can also run locally from the repository root with the ACE-Step server available and NumPy and Pillow installed.
+The script can also run locally from the repository root with the ACE-Step server available and the repository requirements installed. Pass local footage with `--clips` to render from files.
 
 ```bash
 mkdir -p ai-history
@@ -39,6 +39,6 @@ If a batch job fails, rerun the failed jobs while the successful cue artifacts a
 
 ## Arrangement, visuals, and chapters
 
-The playlist orders cues along a quiet-to-full-to-quiet intensity curve, with a reflective dip midway. It uses estimated pulse and pitch-class content to favor compatible joins, shortens sustained near-silence within cues, and crossfades without reusing audio. The MP4 includes a drifting eclipse and an audio-reactive waveform. Multi-cue exports include embedded chapters and matching YouTube timestamps.
+The playlist orders cues along a quiet-to-full-to-quiet intensity curve, with a reflective dip midway. It uses estimated pulse and pitch-class content to favor compatible joins, shortens sustained near-silence within cues, and crossfades without reusing audio. The MP4 uses the soundtrack workflow’s graded scene reel, dissolves, and on-screen titles. Thumbnail options use TMDB stills when configured or frames from the source footage. The description credits the visual sources. Film imagery can still receive copyright claims. Multi-cue exports include embedded chapters and matching YouTube timestamps.
 
 To revise a published hosted playlist while its batches remain available, select **60 minutes (GitHub CPU)**, enter its completed run ID as **recovery_run**, and enable **remaster**. This requires an exact match to one registered cue batch and creates a new edit of that playlist. Regular generation runs still reject previously published cues.

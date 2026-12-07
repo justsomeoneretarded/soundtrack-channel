@@ -1,0 +1,121 @@
+name: Set up film imagery
+description: Install the shared soundtrack renderer and prepare film sources
+inputs:
+  youtube_cookies:
+    description: Optional authenticated YouTube session
+    required: false
+  youtube_proxy:
+    description: Optional configured proxy
+    required: false
+runs:
+  using: composite
+  steps:
+    - uses: denoland/setup-deno@v2
+      with:
+        deno-version: v2.x
+    - name: Install rendering tools
+      shell: bash
+      run: |
+        python -m pip install --upgrade -r requirements.txt
+        python -m yt_dlp --version
+        if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+          toolkit="$RUNNER_TEMP/soundtrack-tools"
+          mkdir -p "$toolkit"
+          cd "$toolkit"
+          upstream=https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1
+          curl -fsSL --retry 2 --max-time 90 "$upstream/ffmpeg-linux-x64.gz" -o ffmpeg.gz
+          curl -fsSL --retry 2 --max-time 90 "$upstream/ffprobe-linux-x64.gz" -o ffprobe.gz
+          sha256sum -c <<'CHECKSUMS'
+        bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa  ffmpeg.gz
+        25d9b6ccb05e3d9de9e04e31e2506d8dd7f9f0418981965ac6df12e8d3afd067  ffprobe.gz
+        CHECKSUMS
+          gzip -d ffmpeg.gz ffprobe.gz
+          chmod +x ffmpeg ffprobe
+          echo "$toolkit" >> "$GITHUB_PATH"
+        fi
+        # Inter sets the on-screen type; DejaVu Sans is the fallback.
+        sudo apt-get install -y -qq fonts-inter >/dev/null 2>&1 ||
+          { sudo apt-get update -qq && sudo apt-get install -y -qq fonts-inter >/dev/null; } ||
+          echo "::warning::Could not install the Inter font; titles will use DejaVu Sans."
+        # Thumbnail type: Cinzel (classical serif) and Josefin Sans (thin geometric caps),
+        # open-licensed, pinned to a google/fonts commit and checked by SHA-256.
+        display="$HOME/.cache/soundtrack-fonts"
+        mkdir -p "$display"
+        upstream=https://raw.githubusercontent.com/google/fonts/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl
+        curl -fsSL --retry 2 --max-time 60 "$upstream/cinzel/Cinzel%5Bwght%5D.ttf" -o "$display/Cinzel[wght].ttf" &&
+        curl -fsSL --retry 2 --max-time 60 "$upstream/josefinsans/JosefinSans%5Bwght%5D.ttf" -o "$display/JosefinSans[wght].ttf" &&
+        (cd "$display" && sha256sum -c <<'CHECKSUMS'
+        f4d83d34d1f6c741193e4acf4b3dff9531e5a67b6aa65228d00a7db72a4e0f34  Cinzel[wght].ttf
+        9255abdb5f393bc51e101abbd07a716a977fd3e15472b1b84b260f426a342bfd  JosefinSans[wght].ttf
+        CHECKSUMS
+        ) || { rm -f "$display"/*.ttf; echo "::warning::Thumbnail fonts unavailable; thumbnails will use fallback type."; }
+        if [ ! -r /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf ] ||
+           [ ! -r /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ]; then
+          fonts="$RUNNER_TEMP/soundtrack-fonts"
+          mkdir -p "$fonts"
+          upstream=https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.0/lib/matplotlib/mpl-data/fonts/ttf
+          for font in DejaVuSans-Bold.ttf DejaVuSans.ttf; do
+            curl -fsSL --retry 2 --max-time 30 "$upstream/$font" -o "$fonts/$font"
+          done
+          echo "SOUNDTRACK_FONT_DIR=$fonts" >> "$GITHUB_ENV"
+        fi
+    - name: Sign in to YouTube with the YOUTUBE_COOKIES secret
+      env:
+        YOUTUBE_COOKIES: ${{ inputs.youtube_cookies }}
+      shell: bash
+      run: |
+        cookies="$RUNNER_TEMP/youtube-cookies.txt"
+        python -m soundtrack.cookies "$cookies"
+        if [ -f "$cookies" ]; then
+          echo "SOUNDTRACK_COOKIES=$cookies" >> "$GITHUB_ENV"
+        fi
+    - name: Start the YouTube proof-of-origin token provider
+      if: runner.environment == 'github-hosted'
+      # Best effort: helps yt-dlp pass YouTube's bot checks. The render still runs without it.
+      continue-on-error: true
+      shell: bash
+      run: |
+        python -m pip install --upgrade bgutil-ytdlp-pot-provider
+        docker run --detach --init --name bgutil-provider -p 4416:4416 brainicism/bgutil-ytdlp-pot-provider
+        sleep 5
+        docker ps --filter name=bgutil-provider --format '{{.Status}}'
+    - name: Route YouTube traffic through Cloudflare WARP or the YOUTUBE_PROXY secret
+      # YouTube refuses video and audio to GitHub's runner addresses. A YOUTUBE_PROXY secret
+      # takes priority; otherwise Cloudflare WARP runs as a local SOCKS proxy.
+      continue-on-error: true
+      env:
+        YOUTUBE_PROXY: ${{ inputs.youtube_proxy }}
+      shell: bash
+      run: |
+        if [ -n "$YOUTUBE_PROXY" ]; then
+          echo "::add-mask::$YOUTUBE_PROXY"
+          echo "SOUNDTRACK_PROXY=$YOUTUBE_PROXY" >> "$GITHUB_ENV"
+          echo "Using the YOUTUBE_PROXY secret."
+          exit 0
+        fi
+        if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then exit 0; fi
+        curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg |
+          sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+        echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" |
+          sudo tee /etc/apt/sources.list.d/cloudflare-client.list >/dev/null
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq cloudflare-warp
+        for i in $(seq 1 20); do warp-cli --accept-tos status >/dev/null 2>&1 && break; sleep 1; done
+        warp-cli --accept-tos registration new
+        warp-cli --accept-tos mode proxy
+        warp-cli --accept-tos proxy port 40000
+        warp-cli --accept-tos connect
+        for i in $(seq 1 30); do
+          if curl -s --max-time 5 -x socks5h://127.0.0.1:40000 https://www.cloudflare.com/cdn-cgi/trace | grep -q 'warp=on'; then
+            echo "SOUNDTRACK_PROXY=socks5://127.0.0.1:40000" >> "$GITHUB_ENV"
+            echo "Cloudflare WARP is connected."
+            exit 0
+          fi
+          sleep 2
+        done
+        warp-cli --accept-tos status || true
+        echo "::warning::Cloudflare WARP did not connect; downloads will go out directly."
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/soundtrack-models
+        key: face-models-48b10fa

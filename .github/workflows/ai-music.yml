@@ -42,19 +42,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install video tools
-        run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg fonts-dejavu-core
-          fi
-          python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
+      - uses: ./.github/actions/ai-film-tools
+        with:
+          youtube_cookies: ${{ secrets.YOUTUBE_COOKIES }}
+          youtube_proxy: ${{ secrets.YOUTUBE_PROXY }}
       - name: Start local CPU music generator
         run: bash scripts/setup-ace-cpu.sh
       - name: Generate and render a 30-second test
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
         run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --cpu-preview --history .cue-history --out ai-preview
       - name: Show ACE-Step diagnostics
         if: always()
@@ -73,6 +71,9 @@ jobs:
           path: ai-preview/
           if-no-files-found: error
           retention-days: 7
+      - name: Remove temporary YouTube cookies
+        if: always()
+        run: rm -f "$RUNNER_TEMP/youtube-cookies.txt"
   cpu-plan:
     if: inputs.length == '60 minutes (GitHub CPU)'
     runs-on: ubuntu-24.04
@@ -209,13 +210,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install video tools
-        run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg fonts-dejavu-core
-          fi
-          python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
+      - uses: ./.github/actions/ai-film-tools
+        with:
+          youtube_cookies: ${{ secrets.YOUTUBE_COOKIES }}
+          youtube_proxy: ${{ secrets.YOUTUBE_PROXY }}
       - uses: actions/download-artifact@v4
         if: needs.cpu-plan.outputs.recovered != '0'
         with:
@@ -230,6 +228,7 @@ jobs:
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           REMASTER: ${{ inputs.remaster }}
         run: |
           extra=()
@@ -249,6 +248,9 @@ jobs:
           compression-level: 0
           overwrite: true
           retention-days: 7
+      - name: Remove temporary YouTube cookies
+        if: always()
+        run: rm -f "$RUNNER_TEMP/youtube-cookies.txt"
   render:
     if: inputs.length == '5' || inputs.length == '60'
     runs-on: [self-hosted, linux, ace-step]
@@ -265,11 +267,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
+      - uses: ./.github/actions/ai-film-tools
+        with:
+          youtube_cookies: ${{ secrets.YOUTUBE_COOKIES }}
+          youtube_proxy: ${{ secrets.YOUTUBE_PROXY }}
       - name: Generate music and render
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           MUSIC_MINUTES: ${{ inputs.length }}
           ACESTEP_API_KEY: ${{ secrets.ACESTEP_API_KEY }}
         run: |
@@ -289,3 +295,6 @@ jobs:
       - name: Remove temporary export
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - name: Remove temporary YouTube cookies
+        if: always()
+        run: rm -f "$RUNNER_TEMP/youtube-cookies.txt"
