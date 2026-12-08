@@ -21,6 +21,8 @@ from scripts.ai_arrangement import order_passages
 from scripts.ai_visuals import film_presentation
 
 CPU_PREVIEW_SECONDS = 30
+SHORT_CUES = 3
+SHORT_CUE_SECONDS = 110
 HOUR_CUES = 16
 HOUR_CUE_SECONDS = 240
 CPU_FORM = ("clear A/B form in thirty seconds: A presents a four-note motif over changing "
@@ -41,7 +43,11 @@ CONTRASTS = ("use suspended and added-note voicings", "trade the motif between l
 
 
 def cue_movement(index, count):
-    phase = MOVEMENTS[index * len(MOVEMENTS) // count]
+    if count == SHORT_CUES:
+        phases = (MOVEMENTS[0], MOVEMENTS[1], MOVEMENTS[-1])
+        phase = phases[index]
+    else:
+        phase = MOVEMENTS[index * len(MOVEMENTS) // count]
     return f"{phase}; {CONTRASTS[index % len(CONTRASTS)]}; introduce a new idea before repeating a phrase"
 
 
@@ -112,9 +118,9 @@ def generate_unique(client, mood, movement, duration, cue, hashes, seeds, timeou
     raise RuntimeError("ACE-Step repeatedly returned a previously generated cue")
 
 
-def read_batches(directory, hashes, seeds):
+def read_batches(directory, hashes, seeds, count=HOUR_CUES):
     cues, accepted = [], []
-    for index in range(HOUR_CUES):
+    for index in range(count):
         batch = directory / f"ai-cue-{index}"
         cue = batch / "cue.wav"
         record = json.loads((batch / "cue.json").read_text(encoding="utf-8"))
@@ -134,7 +140,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--title", required=True)
     parser.add_argument("--mood", default="")
-    parser.add_argument("--minutes", type=int, choices=(5, 60), default=5)
+    parser.add_argument("--minutes", type=int, choices=(5, 60))
     parser.add_argument("--cpu-preview", action="store_true", help="Generate one short cue on a CPU runner")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--cue-index", type=int, choices=range(HOUR_CUES), help="Generate one hosted batch")
@@ -150,16 +156,18 @@ def main():
         parser.error("Use a title of 1–120 characters and a mood of up to 300 characters.")
 
     seed = int.from_bytes(hashlib.sha256(title.encode()).digest()[:8], "big")
-    count, cue_length = (3, 110) if args.minutes == 5 else (HOUR_CUES, HOUR_CUE_SECONDS)
+    if args.minutes is None:
+        args.minutes = 60 if args.assemble or args.cue_index is not None else 5
+    count, cue_length = ((SHORT_CUES, SHORT_CUE_SECONDS) if args.minutes == 5
+                         else (HOUR_CUES, HOUR_CUE_SECONDS))
     if args.cpu_preview:
         count, cue_length = 1, CPU_PREVIEW_SECONDS + 3
     if args.cpu_preview and (args.cue_index is not None or args.assemble):
         parser.error("Hosted batches use the one-hour mode.")
     if args.remaster and not args.assemble:
         parser.error("Remastering requires a complete previously registered batch.")
-    if args.assemble:
-        count = HOUR_CUES
-        args.minutes = 60
+    if args.cue_index is not None and args.cue_index >= count:
+        parser.error(f"Cue index must be below {count} for this duration.")
     seconds = CPU_PREVIEW_SECONDS if args.cpu_preview else args.minutes * 60
     if not args.history.is_dir():
         parser.error("The persistent cue history directory must already exist.")
@@ -170,19 +178,19 @@ def main():
     accepted = []
     args.out.mkdir(parents=True, exist_ok=True)
     if args.cue_index is not None:
-        movement = cue_movement(args.cue_index, HOUR_CUES)
-        record = generate_unique(ACEStep(), mood, movement, HOUR_CUE_SECONDS,
+        movement = cue_movement(args.cue_index, count)
+        record = generate_unique(ACEStep(), mood, movement, cue_length,
                                  args.out / "cue.wav", seen_hashes, used_seeds, timeout=7800)
         (args.out / "cue.json").write_text(json.dumps(record), encoding="utf-8")
         return
     with tempfile.TemporaryDirectory(prefix="ace-music-") as directory:
         scratch = Path(directory)
         if args.remaster:
-            cues, accepted = read_batches(args.assemble, set(), set())
+            cues, accepted = read_batches(args.assemble, set(), set(), count)
             if not any(record["cues"] == accepted for record in history):
                 raise RuntimeError("Remaster requires the exact cue batch from one registered playlist")
         elif args.assemble:
-            cues, accepted = read_batches(args.assemble, seen_hashes, used_seeds)
+            cues, accepted = read_batches(args.assemble, seen_hashes, used_seeds, count)
         else:
             cues = []
             client = ACEStep()

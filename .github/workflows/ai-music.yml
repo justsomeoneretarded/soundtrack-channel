@@ -13,7 +13,7 @@ on:
       length:
         description: Preview first, then render the full mix
         type: choice
-        options: ['30 seconds (GitHub CPU)', '5', '60', '60 minutes (GitHub CPU)']
+        options: ['30 seconds (GitHub CPU)', '5 minutes (GitHub CPU)', '5', '60', '60 minutes (GitHub CPU)']
         default: '30 seconds (GitHub CPU)'
       recovery_run:
         description: Optional earlier hosted hour run ID whose unexpired cues should be reused
@@ -75,7 +75,7 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/youtube-cookies.txt"
   cpu-plan:
-    if: inputs.length == '60 minutes (GitHub CPU)'
+    if: inputs.length == '60 minutes (GitHub CPU)' || inputs.length == '5 minutes (GitHub CPU)'
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -84,17 +84,30 @@ jobs:
     outputs:
       missing: ${{ steps.plan.outputs.missing }}
       recovered: ${{ steps.plan.outputs.recovered }}
+      minutes: ${{ steps.plan.outputs.minutes }}
     steps:
       - name: Preserve available cues and plan missing jobs
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           RECOVERY_RUN: ${{ inputs.recovery_run }}
+          PLAYLIST_LENGTH: ${{ inputs.length }}
           REMASTER: ${{ inputs.remaster }}
           REPOSITORY: ${{ github.repository }}
         run: |
           mkdir recovered
           saved='[]'
+          count=16
+          minutes=60
+          if [[ "$PLAYLIST_LENGTH" == "5 minutes (GitHub CPU)" ]]; then
+            count=3
+            minutes=5
+            if [[ -n "$RECOVERY_RUN" || "$REMASTER" == true ]]; then
+              echo "::error::Recovery and remaster are available for the hosted hour option."
+              exit 1
+            fi
+          fi
+          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
           if [[ -n "$RECOVERY_RUN" ]]; then
             if [[ ! "$RECOVERY_RUN" =~ ^[0-9]+$ ]]; then
               echo "::error::Enter a numeric recovery run ID."
@@ -118,7 +131,7 @@ jobs:
               exit 1
             fi
           fi
-          missing=$(jq -cn --argjson saved "$saved" '[range(16)] - $saved')
+          missing=$(jq -cn --argjson saved "$saved" --argjson count "$count" '[range($count)] - $saved')
           if [[ "$REMASTER" == true && "$missing" != '[]' ]]; then
             echo "::error::A remaster requires all 16 previously generated cues."
             exit 1
@@ -176,7 +189,8 @@ jobs:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
           CUE_INDEX: ${{ matrix.cue }}
-        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --cue-index="$CUE_INDEX" --history .cue-history --out cue
+          MUSIC_MINUTES: ${{ needs.cpu-plan.outputs.minutes }}
+        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --minutes="$MUSIC_MINUTES" --cue-index="$CUE_INDEX" --history .cue-history --out cue
       - name: Show ACE-Step diagnostics
         if: always()
         run: |
@@ -229,11 +243,12 @@ jobs:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+          MUSIC_MINUTES: ${{ needs.cpu-plan.outputs.minutes }}
           REMASTER: ${{ inputs.remaster }}
         run: |
           extra=()
           if [[ "$REMASTER" == true ]]; then extra+=(--remaster); fi
-          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --assemble batches/ --history .cue-history --out ai-playlist "${extra[@]}"
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --minutes="$MUSIC_MINUTES" --assemble batches/ --history .cue-history --out ai-playlist "${extra[@]}"
       - name: Reserve cue fingerprints before publishing
         if: inputs.remaster == false
         run: |
