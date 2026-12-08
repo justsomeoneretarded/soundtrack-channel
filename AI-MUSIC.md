@@ -44,3 +44,5 @@ The playlist orders cues along a quiet-to-full-to-quiet intensity curve, with a 
 To revise a published hosted playlist while its batches remain available, select **60 minutes (GitHub CPU)**, enter its completed run ID as **recovery_run**, and enable **remaster**. This requires an exact match to one registered cue batch and creates a new edit of that playlist. Regular generation runs still reject previously published cues.
 
 Select **5 minutes (GitHub CPU)** to generate an opening, rhythmic middle, and closing cue in three parallel jobs. The final job uses the same arrangement, duplicate check, film reel, thumbnail options, and chapters as the hosted hour.
+
+Select **70 minutes (GitHub CPU)** for a longer mix from 19 fresh four-minute cues. AI exports target **−11 LUFS** with peak limiting. The achieved loudness can be lower when the mix has large peaks. The soundtrack workflow retains its own loudness setting.

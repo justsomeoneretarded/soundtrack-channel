@@ -24,6 +24,8 @@ CPU_PREVIEW_SECONDS = 30
 SHORT_CUES = 3
 SHORT_CUE_SECONDS = 110
 HOUR_CUES = 16
+LONG_CUES = 19
+AI_LOUDNESS_TARGET = -11
 HOUR_CUE_SECONDS = 240
 CPU_FORM = ("clear A/B form in thirty seconds: A presents a four-note motif over changing "
             "minor ninth and suspended chords; B adds a syncopated drum pattern, moving bass "
@@ -140,10 +142,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--title", required=True)
     parser.add_argument("--mood", default="")
-    parser.add_argument("--minutes", type=int, choices=(5, 60))
+    parser.add_argument("--minutes", type=int, choices=(5, 60, 70))
     parser.add_argument("--cpu-preview", action="store_true", help="Generate one short cue on a CPU runner")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--cue-index", type=int, choices=range(HOUR_CUES), help="Generate one hosted batch")
+    mode.add_argument("--cue-index", type=int, choices=range(LONG_CUES), help="Generate one hosted batch")
     mode.add_argument("--assemble", type=Path, help="Assemble all hosted batch artifacts")
     parser.add_argument("--remaster", action="store_true", help="Re-render one exact, registered cue batch")
     parser.add_argument("--clips", nargs="+", type=Path, help="Local video clips for the film reel")
@@ -159,7 +161,7 @@ def main():
     if args.minutes is None:
         args.minutes = 60 if args.assemble or args.cue_index is not None else 5
     count, cue_length = ((SHORT_CUES, SHORT_CUE_SECONDS) if args.minutes == 5
-                         else (HOUR_CUES, HOUR_CUE_SECONDS))
+                         else (HOUR_CUES if args.minutes == 60 else LONG_CUES, HOUR_CUE_SECONDS))
     if args.cpu_preview:
         count, cue_length = 1, CPU_PREVIEW_SECONDS + 3
     if args.cpu_preview and (args.cue_index is not None or args.assemble):
@@ -224,7 +226,9 @@ def main():
         reel, backdrop, text, visual_credits = film_presentation(
             title, seed, seconds, chapter_list, args.out, scratch, clips=args.clips)
         render_video(mix, reel, backdrop, text, args.out / "original-music.mp4", seconds,
-                     draft=False, audio_filter=loudness_filter(measure_loudness(mix)), metadata=metadata,
+                     draft=False, audio_filter=loudness_filter(measure_loudness(mix, target=AI_LOUDNESS_TARGET),
+                                                     target=AI_LOUDNESS_TARGET, max_limiting=5.0),
+                     metadata=metadata,
                      audio_fade_seconds=0.8 if args.cpu_preview else 5)
 
     if not args.remaster:

@@ -182,12 +182,12 @@ def write_mix(path, sources, passages, secs, rng, style="mix"):
     return timeline
 
 
-def measure_loudness(pcm):
+def measure_loudness(pcm, *, target=LOUDNESS["I"]):
     """First loudnorm pass over the raw mix. Returns measured values or None."""
     result = subprocess.run(
         ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "info", "-f", "f32le", "-ar", str(RATE),
          "-ac", "2", "-i", str(pcm), "-af",
-         "loudnorm=I={I}:TP={TP}:LRA={LRA}:print_format=json".format(**LOUDNESS), "-f", "null", "-"],
+         "loudnorm=I={I}:TP={TP}:LRA={LRA}:print_format=json".format(**{**LOUDNESS, "I": target}), "-f", "null", "-"],
         capture_output=True, text=True,
     )
     found = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", result.stderr)
@@ -203,23 +203,23 @@ def measure_loudness(pcm):
     if not all(math.isfinite(value) for value in values.values()):
         return None
     print(f"Measured {values['input_i']:.1f} LUFS, {values['input_tp']:.1f} dBTP; "
-          f"normalising to {LOUDNESS['I']:.0f} LUFS.", flush=True)
+          f"targeting {target:.0f} LUFS.", flush=True)
     return values
 
 
-def loudness_gain(measured, max_limiting=3.0):
+def loudness_gain(measured, max_limiting=3.0, *, target=LOUDNESS["I"]):
     """Gain in dB toward the loudness target, allowing at most a few dB of peak limiting."""
     if not measured:
         return 0.0
-    wanted = LOUDNESS["I"] - measured["input_i"]
+    wanted = target - measured["input_i"]
     return round(min(wanted, LOUDNESS["TP"] - measured["input_tp"] + max_limiting), 2)
 
 
-def loudness_filter(measured):
+def loudness_filter(measured, *, target=LOUDNESS["I"], max_limiting=3.0):
     """A constant gain plus a safety limiter. Unlike dynamic loudnorm, it keeps the score's dynamics."""
     if not measured:
         return "anull"
-    gain = loudness_gain(measured)
+    gain = loudness_gain(measured, max_limiting, target=target)
     chain = f"volume={gain}dB"
     if measured["input_tp"] + gain > LOUDNESS["TP"] - 0.5:
         ceiling = 10 ** ((LOUDNESS["TP"] - 0.5) / 20)
