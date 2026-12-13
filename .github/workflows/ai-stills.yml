@@ -1,0 +1,51 @@
+name: Render AI music with real still images
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: Display title or movie/show name
+        type: string
+        required: true
+      mood:
+        description: Optional instruments, rhythm or mood
+        type: string
+        default: ''
+      purpose:
+        description: How listeners will use the music
+        type: choice
+        options: ['General listening', 'Study', 'Work / Focus', 'Walking', 'Sleeping', 'Running', 'Workout', 'Relaxation', 'Meditation', 'Reading', 'Gaming']
+        default: 'Work / Focus'
+      length:
+        description: Duration on GitHub-hosted CPUs
+        type: choice
+        options: ['30 seconds (GitHub CPU)', '5 minutes (GitHub CPU)', '60 minutes (GitHub CPU)', '70 minutes (GitHub CPU)']
+        default: '5 minutes (GitHub CPU)'
+      image_query:
+        description: Optional real-photo search phrase
+        type: string
+        default: ''
+      recovery_run:
+        description: Optional earlier hosted 60- or 70-minute run with available cue batches
+        type: string
+        default: ''
+      remaster:
+        description: Re-render the exact registered playlist from the recovery run
+        type: boolean
+        default: false
+permissions:
+  actions: read
+  contents: write
+jobs:
+  render:
+    uses: ./.github/workflows/ai-music.yml
+    with:
+      title: ${{ inputs.title }}
+      mood: ${{ inputs.mood }}
+      purpose: ${{ inputs.purpose }}
+      length: ${{ inputs.length }}
+      visual_mode: stills
+      profile: general
+      image_query: ${{ inputs.image_query }}
+      recovery_run: ${{ inputs.recovery_run }}
+      remaster: ${{ inputs.remaster }}
+    secrets: inherit

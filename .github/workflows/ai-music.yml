@@ -15,12 +15,55 @@ on:
         type: choice
         options: ['30 seconds (GitHub CPU)', '5 minutes (GitHub CPU)', '5', '60', '60 minutes (GitHub CPU)', '70 minutes (GitHub CPU)']
         default: '30 seconds (GitHub CPU)'
+      purpose:
+        description: How listeners will use the music
+        type: choice
+        options: ['General listening', 'Study', 'Work / Focus', 'Walking', 'Sleeping', 'Running', 'Workout', 'Relaxation', 'Meditation', 'Reading', 'Gaming']
+        default: 'General listening'
+      visual_mode:
+        description: Film-scene reel or slideshow from real still images
+        type: choice
+        options: [footage, stills]
+        default: footage
+      image_query:
+        description: Optional real-photo search for stills
+        type: string
+        default: ''
       recovery_run:
         description: Optional earlier hosted hour run ID whose unexpired cues should be reused
         type: string
         default: ''
       remaster:
         description: Re-render the exact registered playlist from the recovery run
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      title:
+        type: string
+        required: true
+      mood:
+        type: string
+        default: ''
+      length:
+        type: string
+        default: '5 minutes (GitHub CPU)'
+      purpose:
+        type: string
+        default: 'General listening'
+      visual_mode:
+        type: string
+        default: stills
+      profile:
+        type: string
+        default: general
+      image_query:
+        type: string
+        default: ''
+      recovery_run:
+        type: string
+        default: ''
+      remaster:
         type: boolean
         default: false
 permissions:
@@ -44,6 +87,7 @@ jobs:
           python-version: '3.12'
       - uses: ./.github/actions/ai-film-tools
         with:
+          visual_mode: ${{ inputs.visual_mode || 'footage' }}
           youtube_cookies: ${{ secrets.YOUTUBE_COOKIES }}
           youtube_proxy: ${{ secrets.YOUTUBE_PROXY }}
       - name: Start local CPU music generator
@@ -52,8 +96,12 @@ jobs:
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
+          MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
+          VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
+          MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
+          IMAGE_QUERY: ${{ inputs.image_query }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
-        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --cpu-preview --history .cue-history --out ai-preview
+        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --cpu-preview --history .cue-history --out ai-preview
       - name: Show ACE-Step diagnostics
         if: always()
         run: |
@@ -192,9 +240,13 @@ jobs:
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
+          MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
+          VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
+          MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
+          IMAGE_QUERY: ${{ inputs.image_query }}
           CUE_INDEX: ${{ matrix.cue }}
           MUSIC_MINUTES: ${{ needs.cpu-plan.outputs.minutes }}
-        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --minutes="$MUSIC_MINUTES" --cue-index="$CUE_INDEX" --history .cue-history --out cue
+        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --minutes="$MUSIC_MINUTES" --cue-index="$CUE_INDEX" --history .cue-history --out cue
       - name: Show ACE-Step diagnostics
         if: always()
         run: |
@@ -230,6 +282,7 @@ jobs:
           python-version: '3.12'
       - uses: ./.github/actions/ai-film-tools
         with:
+          visual_mode: ${{ inputs.visual_mode || 'footage' }}
           youtube_cookies: ${{ secrets.YOUTUBE_COOKIES }}
           youtube_proxy: ${{ secrets.YOUTUBE_PROXY }}
       - uses: actions/download-artifact@v4
@@ -246,13 +299,17 @@ jobs:
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
+          MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
+          VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
+          MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
+          IMAGE_QUERY: ${{ inputs.image_query }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           MUSIC_MINUTES: ${{ needs.cpu-plan.outputs.minutes }}
           REMASTER: ${{ inputs.remaster }}
         run: |
           extra=()
           if [[ "$REMASTER" == true ]]; then extra+=(--remaster); fi
-          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --minutes="$MUSIC_MINUTES" --assemble batches/ --history .cue-history --out ai-playlist "${extra[@]}"
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --minutes="$MUSIC_MINUTES" --assemble batches/ --history .cue-history --out ai-playlist "${extra[@]}"
       - name: Reserve cue fingerprints before publishing
         if: inputs.remaster == false
         run: |
@@ -288,17 +345,22 @@ jobs:
           python-version: '3.12'
       - uses: ./.github/actions/ai-film-tools
         with:
+          visual_mode: ${{ inputs.visual_mode || 'footage' }}
           youtube_cookies: ${{ secrets.YOUTUBE_COOKIES }}
           youtube_proxy: ${{ secrets.YOUTUBE_PROXY }}
       - name: Generate music and render
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
+          MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
+          VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
+          MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
+          IMAGE_QUERY: ${{ inputs.image_query }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           MUSIC_MINUTES: ${{ inputs.length }}
           ACESTEP_API_KEY: ${{ secrets.ACESTEP_API_KEY }}
         run: |
-          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --minutes="$MUSIC_MINUTES" --history .cue-history --out "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --minutes="$MUSIC_MINUTES" --history .cue-history --out "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       - name: Reserve cue fingerprints before publishing
         run: |
           git -C .cue-history add -- '*.json'

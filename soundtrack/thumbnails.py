@@ -513,7 +513,8 @@ def plan_styles(count, lead_style, seed, has_lead, lead_frames=3):
     return plan
 
 
-def make_thumbnails(frames, title, character, out, seed=0, lead_style="dedication", lead_person=None, count=COUNT):
+def make_thumbnails(frames, title, character, out, seed=0, lead_style="dedication", lead_person=None,
+                    count=COUNT, *, first_headline=None):
     """Write thumbnail.jpg and thumbnail-2.jpg … thumbnail-<count>.jpg; return their paths.
 
     frames: [(image, face_box or None, person)], best first. Words stay at three or fewer
@@ -528,6 +529,8 @@ def make_thumbnails(frames, title, character, out, seed=0, lead_style="dedicatio
     lead_frames = [index for index, frame in enumerate(frames)
                    if lead_person is not None and frame[2] == lead_person]
     plan = plan_styles(count, lead_style, seed, bool(lead_frames and character), len(lead_frames))
+    if first_headline and plan:
+        plan[0] = ("headline", first_headline)
     other_frames = [index for index in range(len(frames)) if index not in lead_frames] or list(range(len(frames)))
     lead_queue, other_queue = list(lead_frames), list(other_frames)
     renderers = {

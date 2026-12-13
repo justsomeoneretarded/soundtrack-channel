@@ -19,6 +19,8 @@ from soundtrack.metadata import write_ffmetadata
 
 from scripts.ai_arrangement import order_passages
 from scripts.ai_visuals import film_presentation
+from scripts.ai_presets import ETHIOPIAN_BRIEF, PURPOSES, direct_movement
+from scripts.ai_stills import still_presentation
 
 CPU_PREVIEW_SECONDS = 30
 SHORT_CUES = 3
@@ -142,6 +144,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--title", required=True)
     parser.add_argument("--mood", default="")
+    parser.add_argument("--purpose", choices=PURPOSES, default="General listening")
+    parser.add_argument("--visual-mode", choices=("footage", "stills"), default="footage")
+    parser.add_argument("--profile", choices=("general", "ethiopian"), default="general")
+    parser.add_argument("--image-query", default="", help="Real photo search for still-image mode")
     parser.add_argument("--minutes", type=int, choices=(5, 60, 70))
     parser.add_argument("--cpu-preview", action="store_true", help="Generate one short cue on a CPU runner")
     mode = parser.add_mutually_exclusive_group()
@@ -153,9 +159,17 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     title = " ".join(args.title.split())
-    mood = " ".join(args.mood.split()) or DEFAULT_MOOD
-    if not title or len(title) > 120 or len(mood) > 300:
-        parser.error("Use a title of 1–120 characters and a mood of up to 300 characters.")
+    custom_mood = " ".join(args.mood.split())
+    image_query = " ".join(args.image_query.split())
+    ethiopian = args.profile == "ethiopian"
+    palette = ETHIOPIAN_BRIEF if ethiopian else custom_mood or DEFAULT_MOOD
+    if ethiopian and args.purpose in {"Sleeping", "Meditation"}:
+        palette = palette.replace("melodic bass and hand percussion", "soft melodic bass and sustained textures")
+    if ethiopian and custom_mood:
+        palette += f"; additional direction: {custom_mood}"
+    mood = f"{palette}; listening purpose: {PURPOSES[args.purpose]}"
+    if not title or len(title) > 120 or len(custom_mood) > 300 or len(image_query) > 180:
+        parser.error("Use a title of 1–120 characters a mood of up to 300 characters, and an image query of up to 180 characters.")
 
     seed = int.from_bytes(hashlib.sha256(title.encode()).digest()[:8], "big")
     if args.minutes is None:
@@ -181,7 +195,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     if args.cue_index is not None:
         movement = cue_movement(args.cue_index, count)
-        record = generate_unique(ACEStep(), mood, movement, cue_length,
+        record = generate_unique(ACEStep(), mood, direct_movement(movement, args.purpose), cue_length,
                                  args.out / "cue.wav", seen_hashes, used_seeds, timeout=7800)
         (args.out / "cue.json").write_text(json.dumps(record), encoding="utf-8")
         return
@@ -200,7 +214,8 @@ def main():
                 print(f"Generating cue {index + 1}/{count}", flush=True)
                 cue = scratch / f"Cue {index + 1:02}.wav"
                 movement = CPU_FORM if args.cpu_preview else cue_movement(index, count)
-                accepted.append(generate_unique(client, mood, movement, cue_length, cue,
+                accepted.append(generate_unique(client, mood, direct_movement(movement, args.purpose),
+                                                cue_length, cue,
                                                 seen_hashes, used_seeds))
                 cues.append(cue)
         sources, passages, credits = prepare(cues, [(cue.stem, "") for cue in cues], scratch)
@@ -223,8 +238,14 @@ def main():
             (start, f"Cue {index + 1:02}") for index, (start, _) in enumerate(timeline)
         ]
         metadata = write_ffmetadata(scratch / "chapters.txt", title, chapter_list, seconds) if chapter_list else None
-        reel, backdrop, text, visual_credits = film_presentation(
-            title, seed, seconds, chapter_list, args.out, scratch, clips=args.clips)
+        if args.visual_mode == "stills":
+            reel, text, visual_credits = still_presentation(
+                title, seed, seconds, chapter_list, args.out, scratch,
+                ethiopian=ethiopian, image_query=image_query, purpose=args.purpose)
+            backdrop = None
+        else:
+            reel, backdrop, text, visual_credits = film_presentation(
+                title, seed, seconds, chapter_list, args.out, scratch, clips=args.clips)
         render_video(mix, reel, backdrop, text, args.out / "original-music.mp4", seconds,
                      draft=False, audio_filter=loudness_filter(measure_loudness(mix, target=AI_LOUDNESS_TARGET),
                                                      target=AI_LOUDNESS_TARGET, max_limiting=5.0),
@@ -238,20 +259,23 @@ def main():
             file.write("\n")
 
     length = f"{CPU_PREVIEW_SECONDS} Sec" if args.cpu_preview else f"{args.minutes} Min"
-    suffix = f" | {length} Original Cinematic Music"
+    genre = "Original Ethio-Jazz" if ethiopian else "Original Cinematic Music"
+    suffix = f" | {length} {genre}"
     (args.out / "youtube-title.txt").write_text(title[:100-len(suffix)].rstrip() + suffix + "\n",
                                                 encoding="utf-8")
     chapter_text = "".join(
         f"{int(start) // 60}:{int(start) % 60:02} {label}\n" for start, label in chapter_list
     ) if len(chapter_list) >= 3 else ""
     visual_text = "\n".join(f"{name} — {url}" if url else name for name, url in visual_credits)
+    imagery = "a slideshow of still photographs" if args.visual_mode == "stills" else "film footage"
     (args.out / "youtube-description.txt").write_text(
         f"Original AI-generated instrumental music ({length.lower()}).\n\n"
-        f"Mood and instrumentation: {mood}.\n\n"
-        "Music generated with ACE-Step. Independent edit featuring film footage.\n\n"
+        f"For {args.purpose.lower()}. {mood}.\n\n"
+        f"Music generated with ACE-Step. Independent edit featuring {imagery}.\n\n"
         + (f"Chapters\n{chapter_text}\n" if chapter_text else "")
         + f"Visual sources\n{visual_text}\n\n"
-        + "#CinematicMusic #InstrumentalMusic #AIMusic\n", encoding="utf-8")
+        + ("#EthioJazz #Tizita #AIMusic\n" if ethiopian else "#CinematicMusic #InstrumentalMusic #AIMusic\n"),
+        encoding="utf-8")
 
 
 if __name__ == "__main__":

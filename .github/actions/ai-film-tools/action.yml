@@ -1,6 +1,10 @@
 name: Set up film imagery
 description: Install the shared soundtrack renderer and prepare film sources
 inputs:
+  visual_mode:
+    description: Visual source mode
+    required: false
+    default: footage
   youtube_cookies:
     description: Optional authenticated YouTube session
     required: false
@@ -11,6 +15,7 @@ runs:
   using: composite
   steps:
     - uses: denoland/setup-deno@v2
+      if: inputs.visual_mode == 'footage'
       with:
         deno-version: v2.x
     - name: Install rendering tools
@@ -60,6 +65,7 @@ runs:
           echo "SOUNDTRACK_FONT_DIR=$fonts" >> "$GITHUB_ENV"
         fi
     - name: Sign in to YouTube with the YOUTUBE_COOKIES secret
+      if: inputs.visual_mode == 'footage'
       env:
         YOUTUBE_COOKIES: ${{ inputs.youtube_cookies }}
       shell: bash
@@ -70,7 +76,7 @@ runs:
           echo "SOUNDTRACK_COOKIES=$cookies" >> "$GITHUB_ENV"
         fi
     - name: Start the YouTube proof-of-origin token provider
-      if: runner.environment == 'github-hosted'
+      if: inputs.visual_mode == 'footage' && runner.environment == 'github-hosted'
       # Best effort: helps yt-dlp pass YouTube's bot checks. The render still runs without it.
       continue-on-error: true
       shell: bash
@@ -80,6 +86,7 @@ runs:
         sleep 5
         docker ps --filter name=bgutil-provider --format '{{.Status}}'
     - name: Route YouTube traffic through Cloudflare WARP or the YOUTUBE_PROXY secret
+      if: inputs.visual_mode == 'footage'
       # YouTube refuses video and audio to GitHub's runner addresses. A YOUTUBE_PROXY secret
       # takes priority; otherwise Cloudflare WARP runs as a local SOCKS proxy.
       continue-on-error: true
