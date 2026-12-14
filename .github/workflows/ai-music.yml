@@ -490,6 +490,8 @@ jobs:
             cp staging/record.json "$record"
             python -m scripts.ai_history .cue-history "$GITHUB_RUN_ID"
           fi
+      - name: Summarise the result
+        run: python -m scripts.ai_report staging/output | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ needs.plan.outputs.artifact }}

@@ -329,7 +329,8 @@ def main(argv=None):
             from scripts.ai_stills import still_presentation
             reel, text, credits_out = still_presentation(
                 title, seed, seconds, chapter_list, args.out, scratch, ethiopian=profile == "ethiopian",
-                image_query=args.image_query, purpose=purpose, extra_photos=not args.no_extra_photos)
+                image_query=args.image_query, purpose=purpose, extra_photos=not args.no_extra_photos,
+                mood=args.mood)
             backdrop = None
         else:
             from scripts.ai_visuals import film_presentation

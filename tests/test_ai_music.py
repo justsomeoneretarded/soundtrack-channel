@@ -124,6 +124,9 @@ def test_ethiopian_mix_end_to_end(fake_server, tmp_path):
     assert -16.5 < quality["integrated_lufs"] < -11.5 and quality["true_peak_dbtp"] <= -0.9
     manifest = json.loads((out / "manifest.json").read_text())
     assert manifest["short"]["file"] == "short.mp4" and len(manifest["title_options"]) == 5
+    from scripts.ai_report import report
+    summary = report(out)
+    assert "LUFS" in summary and "Tizita" in summary and summary.count("| ") > 6
     description_text = (out / "youtube-description.txt").read_text()
     assert "#EthioJazz" in description_text and "listening purpose" not in description_text
 
@@ -235,3 +238,25 @@ def test_reencoding_the_audio_keeps_picture_length_and_chapters(tmp_path):
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", str(video)],
                            capture_output=True, text=True, check=True)
     assert [chapter["tags"]["title"] for chapter in json.loads(probe.stdout)["chapters"]] == ["One", "Two"]
+
+
+def test_stills_fall_back_to_broader_photo_searches(monkeypatch, tmp_path):
+    asked = []
+
+    def fake_commons(queries, limit=10, per_query=None):
+        asked.append(list(queries))
+        if len(asked) == 1:
+            return [], []  # Nothing for the title itself.
+        image = Image.new("RGB", (1280, 720), (90, 120, 150))
+        return [(image, None, -1)] * 4, [(f"Photo {index}", f"https://commons/{index}") for index in range(4)]
+
+    monkeypatch.setattr(ai_stills, "lookup", lambda title: None)
+    monkeypatch.setattr(ai_stills, "commons_photos", fake_commons)
+    monkeypatch.setattr(ai_stills, "motion_slideshow", lambda frames, scratch, seconds, seed, hold: "reel.mp4")
+    out = tmp_path / "out"
+    out.mkdir()
+    reel, _, credits = ai_stills.still_presentation("City After Midnight", 1, 60, [], out, tmp_path, purpose="Study",
+                                                    mood="rainy night, felt piano")
+    assert reel == "reel.mp4" and len(credits) == 4
+    assert asked[0] == ["City After Midnight"]
+    assert asked[1][:2] == ["rainy night", "felt piano"] and "library reading room" in asked[1]
