@@ -227,6 +227,11 @@ def loudness(path):
     return integrated, peak
 
 
+def encoded_overshoot(path):
+    """How far the encoded audio's true peak is above the limit, in dB (0 when it is within)."""
+    return max(0.0, loudness(path)[1] - PEAK_LIMIT)
+
+
 def protect_peaks(path):
     _, peak = loudness(path)
     if peak <= PEAK_LIMIT:

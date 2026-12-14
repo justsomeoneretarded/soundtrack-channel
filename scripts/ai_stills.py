@@ -28,6 +28,17 @@ ETHIOPIAN_QUERIES = (
     "Gondar castle", "Lake Tana", "Harar old town", "Ethiopian highlands landscape",
     "Blue Nile Falls", "Axum obelisk", "Bale Mountains", "Omo valley landscape",
 )
+# Broader searches when the title and mood find too few photos, matched to the purpose.
+SCENES = {
+    "Study": ("library reading room", "rain on window", "desk lamp night", "city lights night"),
+    "Work / Focus": ("city skyline night", "mountain lake morning", "rain on window", "forest fog"),
+    "Reading": ("library reading room", "autumn forest path", "rain on window", "lake at dusk"),
+    "Sleeping": ("night sky stars", "full moon clouds", "calm lake dusk", "snowy forest night"),
+    "Meditation": ("calm lake dusk", "misty mountains", "zen garden", "forest stream"),
+    "Relaxation": ("ocean sunset", "calm lake dusk", "meadow flowers", "forest stream"),
+}
+DEFAULT_SCENES = ("city lights night", "mountain landscape", "forest fog", "ocean sunset",
+                  "night sky stars", "rain on window")
 NOT_PHOTOS = re.compile(r"\b(map|flag|logo|diagram|coat of arms|stamp|poster|chart|plan|seal|banknote|"
                         r"document|scan|drawing|painting|svg)\b", re.IGNORECASE)
 
@@ -118,7 +129,7 @@ def _same_work(title, info):
 
 
 def still_presentation(title, seed, seconds, chapters, output, scratch, *, ethiopian=False, image_query="",
-                       purpose="General listening", extra_photos=True):
+                       purpose="General listening", extra_photos=True, mood=""):
     """(reel, text overlay, visual credits) from real photographs; writes the thumbnails."""
     info = None if ethiopian or image_query else lookup(title)
     if info and not _same_work(title, info):
@@ -142,6 +153,14 @@ def still_presentation(title, seed, seconds, chapters, output, scratch, *, ethio
         queries = [image_query] if image_query else [YEAR.sub("", title).strip(" ()[]")]
         frames, credits = commons_photos(queries)
         lead, lead_person = "", None
+        if len(frames) < 6:
+            # Titles like "City After Midnight" rarely name a photo. Try the mood, then scenes
+            # that suit the purpose, a few photos from each so the slideshow varies.
+            moods = [part.strip() for part in mood.split(",") if part.strip()][:2]
+            broader = moods + list(SCENES.get(purpose, DEFAULT_SCENES))
+            more, more_credits = commons_photos(broader, limit=12 - len(frames), per_query=3)
+            print(f"Found {len(frames)} photos for the title; added {len(more)} from broader searches.", flush=True)
+            frames, credits = frames + more, credits + more_credits
     if len(frames) < 2:
         raise RuntimeError("Fewer than two usable still photos were found. Enter a descriptive image search.")
     ethiopian_headlines = {

@@ -251,17 +251,18 @@ def loudest_window(pcm, total_seconds, length):
     return float(lo + int(np.argmax(window[lo:hi])))
 
 
-def fit_loudness(pcm, *, target=LOUDNESS["I"], max_limiting=6.0, rounds=2):
+def fit_loudness(pcm, *, target=LOUDNESS["I"], max_limiting=6.0, rounds=2, headroom=1.0):
     """A gain and true-peak limiter chain that reaches `target` after limiting.
 
     A limiter lowers the overall level as well as the peaks, so the first chain usually
     lands short. Each round measures the limited result and adds the shortfall, never asking
-    the limiter for more than `max_limiting` dB of peak reduction.
+    the limiter for more than `max_limiting` dB of peak reduction. `headroom` is how far
+    below the true-peak target the limiter's ceiling sits, to leave room for the encoder.
     """
     measured = measure_loudness(pcm, target=target)
     if not measured:
         return "anull"
-    ceiling_db = LOUDNESS["TP"] - 1.0
+    ceiling_db = LOUDNESS["TP"] - headroom
     limit = f"alimiter=limit={10 ** (ceiling_db / 20):.4f}:attack=4:release=50:level=false"
     # Never turn a quiet mix down just because a few peaks are already hot.
     most = max(ceiling_db - measured["input_tp"] + max_limiting, min(target - measured["input_i"], 0.0))
