@@ -207,3 +207,10 @@ def test_commons_search_keeps_licensed_sharp_photos_only(monkeypatch):
 def test_tmdb_stills_only_for_the_named_work():
     assert ai_stills._same_work("Interstellar (2014)", {"title": "Interstellar"})
     assert not ai_stills._same_work("City After Midnight", {"title": "Midnight in the City"})
+
+
+def test_cue_lengths_leave_room_for_trimmed_fades_and_crossfades():
+    for minutes, (count, cue, seconds) in ai_music.LENGTHS.items():
+        if minutes:
+            # Real cues lost about 7% to trimming; allow 9% plus a 4 s crossfade per join.
+            assert count * cue * 0.91 - 4 * (count - 1) >= seconds, minutes

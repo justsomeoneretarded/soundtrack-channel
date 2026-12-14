@@ -18,7 +18,7 @@ import tempfile
 import time
 from urllib.request import build_opener, ProxyHandler, Request
 
-from soundtrack.audio import loudest_window, loudness_filter, measure_loudness, prepare, write_mix
+from soundtrack.audio import fit_loudness, loudest_window, prepare, write_mix
 from soundtrack.common import FFMPEG, RATE
 from soundtrack.metadata import chapters as album_chapters, write_ffmetadata
 from soundtrack.video import render_short, render_video
@@ -31,8 +31,10 @@ from scripts.ai_presets import PURPOSES
 from scripts.ai_quality import (LOUDNESS, TARGET_LUFS, audit_mix, check_cue, protect_peaks, pulse_score,
                                 same_cue, signature)
 
-# minutes -> (cues, seconds per cue, video seconds). 0 is the short preview.
-LENGTHS = {0: (1, 33, 30), 5: (3, 110, 300), 60: (16, 240, 3600), 70: (19, 240, 4200)}
+# minutes -> (cues, seconds per cue, video seconds). 0 is the short preview. Cues are made
+# about 10% longer than their share: ACE-Step ends cues with quiet fades and gaps that the
+# mix trims, and crossfades overlap the joins. Real 110-second cues gave about 103 seconds.
+LENGTHS = {0: (1, 33, 30), 5: (3, 125, 300), 60: (16, 255, 3600), 70: (19, 250, 4200)}
 SERVER = os.environ.get("ACESTEP_SERVER", "http://127.0.0.1:8001")
 SHORT_SECONDS = 45
 
@@ -297,7 +299,8 @@ def main(argv=None):
         else:
             ordered, available = order_passages(sources, passages, purpose, rhythmic, planned=range(count))
             if available < seconds * RATE:
-                raise RuntimeError("Generated audio is too short for a mix without repeats after trimming quiet gaps")
+                raise RuntimeError(f"The cues give {available / RATE:.0f}s of usable audio after trimming quiet "
+                                   f"gaps and crossfades, short of {seconds}s; the mix never repeats audio")
             timeline = write_mix(mix, sources, ordered, seconds, random.Random(accepted[0]["seed"]),
                                  style="album", cue_overlap=rhythmic_overlap if rhythmic else None)
         labels = [plan["chapter"] for plan in cue_plans]
@@ -322,8 +325,7 @@ def main(argv=None):
                 title, seed, seconds, chapter_list, args.out, scratch, clips=args.clips)
 
         target = LOUDNESS.get(purpose, TARGET_LUFS)
-        audio_filter = loudness_filter(measure_loudness(mix, target=target), target=target,
-                                       max_limiting=3.0, true_peak=True)
+        audio_filter = fit_loudness(mix, target=target)
         video = args.out / "original-music.mp4"
         render_video(mix, reel, backdrop, text, video, seconds, draft=False, audio_filter=audio_filter,
                      metadata=metadata, audio_fade_seconds=0.8 if args.preview else 5,
