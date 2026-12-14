@@ -66,16 +66,42 @@ def remove_long_gaps(audio, passages):
     return kept
 
 
-def order_passages(sources, passages):
+def rhythmic_overlap(previous, current):
+    """Choose an overlap that lines up attack envelopes when both sides have a pulse."""
+    frame = RATE // 50
+    maximum = min(4 * RATE, len(previous), len(current) // 4) // frame
+    if maximum < 75:
+        return min(len(previous), len(current) // 4, 2 * RATE)
+    left = previous[-maximum * frame::12].reshape(maximum, -1, 2)
+    right = current[:maximum * frame:12].reshape(maximum, -1, 2)
+
+    def attacks(samples):
+        rms = np.sqrt(np.mean(samples**2, axis=(1, 2)))
+        return np.maximum(np.diff(rms, prepend=rms[0]), 0)
+
+    a, b = attacks(left), attacks(right)
+    if max(a) < 0.001 or max(b) < 0.001:
+        return min(maximum, 125) * frame
+    candidates = range(75, maximum + 1, 2)
+    length = max(candidates, key=lambda n: float(a[-n:] @ b[:n]) /
+                 max(float(np.linalg.norm(a[-n:]) * np.linalg.norm(b[:n])), 1e-8)
+                 - 0.0008 * abs(n - 125))
+    return length * frame
+
+
+def order_passages(sources, passages, purpose="General listening", rhythmic=False):
     groups = [[p for p in passages if p.source == index] for index in range(len(sources))]
     profiles = [profile(audio[group[0].start:group[-1].end]) for audio, group in zip(sources, groups)]
     ranked = sorted(range(len(sources)), key=lambda i: profiles[i][0])
     ranks = {index: rank / max(1, len(ranked) - 1) for rank, index in enumerate(ranked)}
     order = []
     # Reserve the gentlest cue for the close, then select by intensity and fit at the join.
-    closing = ranked.pop(0) if len(ranked) > 1 else None
+    closing = ranked.pop(0) if len(ranked) > 1 and not rhythmic else None
+    arc = ([0.45, 0.60, 0.66, 0.62, 0.62] if rhythmic else
+           [0.26, 0.40, 0.46, 0.38, 0.24] if purpose in
+           {"Study", "Work / Focus", "Reading", "Relaxation", "Meditation", "Sleeping"} else ARC)
     while ranked:
-        target = np.interp(len(order) / max(1, len(sources) - 1), np.linspace(0, 1, len(ARC)), ARC)
+        target = np.interp(len(order) / max(1, len(sources) - 1), np.linspace(0, 1, len(arc)), arc)
 
         def cost(candidate):
             score = abs(ranks[candidate] - target)
@@ -85,7 +111,7 @@ def order_passages(sources, passages):
                 score += 0.45 * (1 - float(np.dot(tail, head)))
                 if bpm and previous_bpm:
                     ratio = bpm / previous_bpm
-                    score += 0.22 * min(abs(np.log2(ratio * shift)) for shift in (0.5, 1, 2))
+                    score += (0.65 if rhythmic else 0.22) * min(abs(np.log2(ratio * shift)) for shift in (0.5, 1, 2))
             return score
 
         chosen = min(ranked, key=cost)

@@ -17,14 +17,15 @@ def film_presentation(title, seed, seconds, chapters, output, scratch, clips=Non
         if info and info["cast"]:
             billed = [short_character(person["character"]) for person in info["cast"]]
             characters = list(dict.fromkeys(billed[:4] + characters))[:4]
-        clips, credits = gather(title, scratch / "visual-uploads", characters, others)
+        clips, credits = gather(title, scratch / "visual-uploads", characters, others,
+                                max_videos=14 if seconds >= 3600 else 10)
     else:
         characters, info = [], None
         credits = [(path.stem, "") for path in clips]
 
     analysis = analyse(clips, credits, scratch / "analysis")
     shots = plan_reel(analysis, seed)
-    reel, _ = build_reel(shots, scratch / "reel", seconds, seed)
+    reel, unique_seconds = build_reel(shots, scratch / "reel", seconds, seed)
     if not reel:
         raise RuntimeError("No usable movie footage was found for the film reel. Check the video-source logs.")
     backdrop = plain_backdrop(scratch / "backdrop.png")
@@ -45,4 +46,4 @@ def film_presentation(title, seed, seconds, chapters, output, scratch, clips=Non
     make_thumbnails(frames, title, lead, output, seed, lead_person=lead_person, lead_style="dedication")
     width, height, _ = frame_size(False)
     text = text_timeline(title, "", chapters, seconds, scratch / "text", (width, height))
-    return reel, backdrop, text, [video.credit for video in analysis.videos]
+    return reel, backdrop, text, [video.credit for video in analysis.videos], unique_seconds

@@ -14,7 +14,7 @@ on:
         description: Preview first, then render the full mix
         type: choice
         options: ['30 seconds (GitHub CPU)', '5 minutes (GitHub CPU)', '5', '60', '60 minutes (GitHub CPU)', '70 minutes (GitHub CPU)']
-        default: '30 seconds (GitHub CPU)'
+        default: '5 minutes (GitHub CPU)'
       purpose:
         description: How listeners will use the music
         type: choice
@@ -113,10 +113,7 @@ jobs:
             tail -120 "$RUNNER_TEMP/ace-step.log"
           fi
       - name: Reserve cue fingerprints before publishing
-        run: |
-          git -C .cue-history add -- '*.json'
-          git -C .cue-history -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record AI cues for run $GITHUB_RUN_ID"
-          git -C .cue-history push origin HEAD:ai-cue-history
+        run: python -m scripts.ai_history .cue-history "$GITHUB_RUN_ID"
       - uses: actions/upload-artifact@v4
         with:
           name: original-ai-music-cpu-preview
@@ -146,6 +143,10 @@ jobs:
           PLAYLIST_LENGTH: ${{ inputs.length }}
           REMASTER: ${{ inputs.remaster }}
           REPOSITORY: ${{ github.repository }}
+          VIDEO_TITLE: ${{ inputs.title }}
+          MUSIC_MOOD: ${{ inputs.mood }}
+          MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
+          MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
         run: |
           mkdir recovered
           saved='[]'
@@ -191,6 +192,25 @@ jobs:
           if [[ "$REMASTER" == true && "$missing" != '[]' ]]; then
             echo "::error::A remaster requires all $count previously generated cues."
             exit 1
+          fi
+          if [[ "$REMASTER" != true ]]; then
+            python - "$minutes" <<'PYTHON'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          expected = {key: " ".join(os.environ[var].split()) for key, var in {
+              "title": "VIDEO_TITLE", "input_mood": "MUSIC_MOOD",
+              "purpose": "MUSIC_PURPOSE", "profile": "MUSIC_PROFILE",
+          }.items()}
+          expected["minutes"] = int(sys.argv[1])
+          for path in Path("recovered").glob("ai-cue-*/cue.json"):
+              brief = json.loads(path.read_text()).get("brief") or {}
+              if any(brief.get(key) != value for key, value in expected.items()):
+                  raise SystemExit(f"{path.parent.name} has a different or unrecorded brief. "
+                                   "Use the original inputs, or start a fresh generation.")
+          PYTHON
           fi
           echo "Preserved cue indexes: $saved. Missing cue indexes: $missing."
           echo "missing=$missing" >> "$GITHUB_OUTPUT"
@@ -317,10 +337,7 @@ jobs:
           python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --minutes="$MUSIC_MINUTES" --thumbnail-movie="$THUMBNAIL_MOVIE" --assemble batches/ --history .cue-history --out ai-playlist "${extra[@]}"
       - name: Reserve cue fingerprints before publishing
         if: inputs.remaster == false
-        run: |
-          git -C .cue-history add -- '*.json'
-          git -C .cue-history -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record AI cues for run $GITHUB_RUN_ID"
-          git -C .cue-history push origin HEAD:ai-cue-history
+        run: python -m scripts.ai_history .cue-history "$GITHUB_RUN_ID"
       - uses: actions/upload-artifact@v4
         with:
           name: original-ai-music-cpu-playlist
@@ -368,10 +385,7 @@ jobs:
         run: |
           python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --thumbnail-movie="$THUMBNAIL_MOVIE" --minutes="$MUSIC_MINUTES" --history .cue-history --out "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       - name: Reserve cue fingerprints before publishing
-        run: |
-          git -C .cue-history add -- '*.json'
-          git -C .cue-history -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record AI cues for run $GITHUB_RUN_ID"
-          git -C .cue-history push origin HEAD:ai-cue-history
+        run: python -m scripts.ai_history .cue-history "$GITHUB_RUN_ID"
       - uses: actions/upload-artifact@v4
         with:
           name: original-ai-music

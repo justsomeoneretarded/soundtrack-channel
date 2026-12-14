@@ -61,7 +61,7 @@ def _picture_input(reel, backdrop, fps, start=0.0):
 
 
 def render_video(audio, reel, backdrop, text, output, seconds, draft,
-                 audio_filter="anull", metadata=None, *, audio_fade_seconds=5):
+                 audio_filter="anull", metadata=None, *, audio_fade_seconds=5, still_frames=False):
     """reel: assembled MP4 of graded footage (or None to use `backdrop`).
     text: ffconcat list of full-frame RGBA text overlays, or None."""
     width, height, fps = frame_size(draft)
@@ -89,7 +89,7 @@ def render_video(audio, reel, backdrop, text, output, seconds, draft,
         "-movflags", "+faststart", str(output),
     ], check=True)
     _check_duration(output, seconds)
-    _check_picture(output, seconds, reel=bool(reel))
+    _check_picture(output, seconds, reel=bool(reel) and not still_frames)
 
 
 def render_short(audio, reel, backdrop, overlay, output, start, seconds, audio_filter="anull", draft=False):

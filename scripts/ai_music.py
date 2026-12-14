@@ -17,11 +17,12 @@ from soundtrack.common import FFMPEG, RATE
 from soundtrack.video import render_video
 from soundtrack.metadata import write_ffmetadata
 
-from scripts.ai_arrangement import order_passages
+from scripts.ai_arrangement import order_passages, rhythmic_overlap
 from scripts.ai_visuals import film_presentation
 from scripts.ai_presets import ETHIOPIAN_BRIEF, PURPOSES, direct_movement
 from scripts.ai_stills import still_presentation
 from scripts.ai_text import text_presentation
+from scripts.ai_quality import LOUDNESS, PACE, audit_mix, check_cue, protect_peaks, same_cue, signature
 
 CPU_PREVIEW_SECONDS = 30
 SHORT_CUES = 3
@@ -72,12 +73,17 @@ class ACEStep:
             raise RuntimeError(f"ACE-Step rejected {path} (code {result.get('code')})")
         return result["data"]
 
-    def generate(self, mood, movement, duration, destination, seed, timeout=900):
-        task = self.post("/release_task", {
+    def generate(self, mood, movement, duration, destination, seed, timeout=900, *, bpm=None, meter=None):
+        request = {
             "prompt": f"Original instrumental music, {mood}, {movement}, cohesive palette, no vocals",
             "lyrics": "[Instrumental]", "task_type": "text2music", "audio_duration": duration,
             "batch_size": 1, "audio_format": "wav", "use_random_seed": False, "seed": seed,
-        })["task_id"]
+        }
+        if bpm is not None:
+            request["bpm"] = bpm
+        if meter:
+            request["time_signature"] = meter
+        task = self.post("/release_task", request)["task_id"]
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             rows = self.post("/query_result", {"task_id_list": [task]})
@@ -108,22 +114,59 @@ def fingerprint(cue):
     return digest
 
 
-def generate_unique(client, mood, movement, duration, cue, hashes, seeds, timeout=900):
-    for _ in range(3):
+def generate_unique(client, mood, movement, duration, cue, known, purpose, *,
+                    house=False, ethiopian=False, timeout=900):
+    used_seeds = {record["seed"] for record in known}
+    tempo = PACE.get(purpose)
+    bpm = round(sum(tempo) / 2) if tempo else 120 if house and purpose not in {"Sleeping", "Meditation"} else None
+    meter = "6" if ethiopian and not tempo else "4" if house else None
+    backup = cue.with_name(f"{cue.stem}-alternate.wav")
+    alternative, alternative_score = None, -1
+    for attempt in range(3):
         seed = secrets.randbelow(2**31 - 1)
-        while seed in seeds:
+        while seed in used_seeds:
             seed = secrets.randbelow(2**31 - 1)
-        seeds.add(seed)
-        client.generate(mood, movement, duration, cue, seed, timeout=timeout)
-        digest = fingerprint(cue)
-        if digest not in hashes:
-            hashes.add(digest)
-            return {"sha256": digest, "seed": seed}
-        print("Duplicate cue detected, generating a replacement.", flush=True)
+        used_seeds.add(seed)
+        try:
+            client.generate(mood, movement, duration, cue, seed, timeout=timeout, bpm=bpm, meter=meter)
+            waves = check_cue(cue, purpose, house)
+        except (OSError, RuntimeError):
+            if alternative:
+                backup.replace(cue)
+                known.append(alternative)
+                print("Alternate generation failed; keeping the usable first candidate.", flush=True)
+                return alternative
+            raise
+        record = {"sha256": fingerprint(cue), "seed": seed, "signature": signature(cue),
+                  "pulse": waves}
+        if any(same_cue(record, previous) for previous in known):
+            print("Duplicate or near-identical cue detected, generating a replacement.", flush=True)
+            continue
+        score = 0
+        if bpm and waves:
+            low, high = tempo or (bpm - 5, bpm + 5)
+            score = sum(w["confidence"] >= 0.18 and w["bpm"] is not None
+                        and any(low <= w["bpm"] * factor <= high for factor in (0.5, 1, 2))
+                        for w in waves) / len(waves)
+            if score < 0.7 and attempt == 0 and duration <= 110:
+                cue.replace(backup)
+                alternative, alternative_score = record, score
+                print("Pulse coverage is low, generating one alternate cue.", flush=True)
+                continue
+        if alternative and score < alternative_score:
+            backup.replace(cue)
+            record = alternative
+        backup.unlink(missing_ok=True)
+        known.append(record)
+        return record
+    if alternative:
+        backup.replace(cue)
+        known.append(alternative)
+        return alternative
     raise RuntimeError("ACE-Step repeatedly returned a previously generated cue")
 
 
-def read_batches(directory, hashes, seeds, count=HOUR_CUES):
+def read_batches(directory, known, count, brief=None):
     cues, accepted = [], []
     for index in range(count):
         batch = directory / f"ai-cue-{index}"
@@ -132,10 +175,11 @@ def read_batches(directory, hashes, seeds, count=HOUR_CUES):
         digest = fingerprint(cue)
         if digest != record["sha256"]:
             raise RuntimeError(f"Cue {index + 1} failed fingerprint verification")
-        if digest in hashes or record["seed"] in seeds:
+        if brief is not None and record.get("brief") != brief:
+            raise RuntimeError(f"Cue {index + 1} was generated for a different brief or has no recovery metadata")
+        if any(same_cue(record, previous) for previous in known):
             raise RuntimeError(f"Cue {index + 1} duplicates a current or previously published cue")
-        hashes.add(digest)
-        seeds.add(record["seed"])
+        known.append(record)
         cues.append(cue)
         accepted.append(record)
     return cues, accepted
@@ -199,24 +243,29 @@ def main():
         parser.error("The persistent cue history directory must already exist.")
     history = [json.loads(path.read_text(encoding="utf-8"))
                for path in sorted(args.history.glob("*.json"))]
-    seen_hashes = {cue["sha256"] for record in history for cue in record["cues"]}
-    used_seeds = {cue["seed"] for record in history for cue in record["cues"]}
+    known = [cue for record in history for cue in record["cues"]]
+    brief = {"title": title, "mood": mood, "input_mood": custom_mood, "purpose": args.purpose,
+             "profile": args.profile, "minutes": args.minutes}
+    rhythmic = args.purpose in PACE or (house and args.purpose not in {"Sleeping", "Meditation"})
+    target = LOUDNESS.get(args.purpose, AI_LOUDNESS_TARGET)
     accepted = []
     args.out.mkdir(parents=True, exist_ok=True)
     if args.cue_index is not None:
         movement = cue_movement(args.cue_index, count)
         record = generate_unique(ACEStep(), mood, direct_movement(movement, args.purpose), cue_length,
-                                 args.out / "cue.wav", seen_hashes, used_seeds, timeout=7800)
+                                 args.out / "cue.wav", known, args.purpose,
+                                 house=house, ethiopian=ethiopian, timeout=7800)
+        record["brief"] = brief
         (args.out / "cue.json").write_text(json.dumps(record), encoding="utf-8")
         return
     with tempfile.TemporaryDirectory(prefix="ace-music-") as directory:
         scratch = Path(directory)
         if args.remaster:
-            cues, accepted = read_batches(args.assemble, set(), set(), count)
+            cues, accepted = read_batches(args.assemble, [], count)
             if not any(record["cues"] == accepted for record in history):
                 raise RuntimeError("Remaster requires the exact cue batch from one registered playlist")
         elif args.assemble:
-            cues, accepted = read_batches(args.assemble, seen_hashes, used_seeds, count)
+            cues, accepted = read_batches(args.assemble, known, count, brief)
         else:
             cues = []
             client = ACEStep()
@@ -226,12 +275,14 @@ def main():
                 movement = CPU_FORM if args.cpu_preview else cue_movement(index, count)
                 accepted.append(generate_unique(client, mood, direct_movement(movement, args.purpose),
                                                 cue_length, cue,
-                                                seen_hashes, used_seeds))
+                                                known, args.purpose,
+                                                house=house, ethiopian=ethiopian))
                 cues.append(cue)
         sources, passages, credits = prepare(cues, [(cue.stem, "") for cue in cues], scratch)
         if len(credits) != count:
             raise RuntimeError(f"ACE-Step returned {len(credits)} usable cues out of {count}")
         mix = scratch / "mix.pcm"
+        timeline = [(0.0, 0)]
         if args.cpu_preview:
             # Keep the model's arrangement intact so the preview tests its musical structure.
             frames = seconds * RATE
@@ -239,15 +290,17 @@ def main():
                 raise RuntimeError("ACE-Step returned less than 30 seconds of audio")
             sources[0][:frames].tofile(mix)
         else:
-            ordered, available = order_passages(sources, passages)
+            ordered, available = order_passages(sources, passages, args.purpose, rhythmic)
             if available < seconds * RATE:
                 raise RuntimeError("Generated audio is too short for a mix without repeats after trimming quiet gaps")
             timeline = write_mix(mix, sources, ordered, seconds,
-                                 random.Random(accepted[0]["seed"]), style="album")
+                                 random.Random(accepted[0]["seed"]), style="album",
+                                 cue_overlap=rhythmic_overlap if rhythmic else None)
         chapter_list = [] if args.cpu_preview else [
             (start, f"Cue {index + 1:02}") for index, (start, _) in enumerate(timeline)
         ]
         metadata = write_ffmetadata(scratch / "chapters.txt", title, chapter_list, seconds) if chapter_list else None
+        unique_visual_seconds = None
         if args.visual_mode == "text":
             reel, thumbnail_credit = text_presentation(
                 args.out, scratch, seconds, args.thumbnail_movie)
@@ -258,18 +311,24 @@ def main():
                 ethiopian=ethiopian, image_query=image_query, purpose=args.purpose)
             backdrop = None
         else:
-            reel, backdrop, text, visual_credits = film_presentation(
+            reel, backdrop, text, visual_credits, unique_visual_seconds = film_presentation(
                 title, seed, seconds, chapter_list, args.out, scratch, clips=args.clips)
         render_video(mix, reel, backdrop, text, args.out / "original-music.mp4", seconds,
-                     draft=False, audio_filter=loudness_filter(measure_loudness(mix, target=AI_LOUDNESS_TARGET),
-                                                     target=AI_LOUDNESS_TARGET, max_limiting=5.0),
+                     draft=False, audio_filter=loudness_filter(measure_loudness(mix, target=target),
+                                                     target=target, max_limiting=5.0),
                      metadata=metadata,
-                     audio_fade_seconds=0.8 if args.cpu_preview else 5)
+                     audio_fade_seconds=0.8 if args.cpu_preview else 5,
+                     still_frames=args.visual_mode != "footage")
+
+    video = args.out / "original-music.mp4"
+    protect_peaks(video)
+    audit_mix(video, timeline, args.purpose, house, target, args.out / "audio-quality.json",
+              visual_seconds=unique_visual_seconds)
 
     if not args.remaster:
         record = args.history / f"{accepted[0]['seed']}.json"
         with record.open("x", encoding="utf-8") as file:
-            json.dump({"cues": accepted}, file, indent=2)
+            json.dump({"run_id": os.environ.get("GITHUB_RUN_ID"), "cues": accepted}, file, indent=2)
             file.write("\n")
 
     length = f"{CPU_PREVIEW_SECONDS} Sec" if args.cpu_preview else f"{args.minutes} Min"

@@ -58,3 +58,13 @@ All three AI workflows offer a **Purpose** dropdown. Study, Work / Focus, Walkin
 - **Render house music with motivational text** uses original instrumental house and text cards on a plain background. It generates ten short focus headlines over real character stills from the selected **thumbnail_movie**. The stills are sourced through TMDB and appear only in thumbnails. The video itself contains text on a plain background.
 
 The still-photo mode does not extract frames from video. Wikimedia Commons photos are filtered for reusable licenses and credited in the export. The playlist cue history is shared by all three workflows.
+
+## Minimal inputs and quality checks
+
+For movie mixes, enter the title. For Ethiopian and text-only house mixes, you can run with the supplied defaults. Purpose, mood and the thumbnail movie are optional ways to steer the result. The default hosted mix is five minutes.
+
+AI exports include `audio-quality.json` with final measured loudness and true peak, quiet gaps, cue transitions and pulse coverage. The workflow limits excessive encoded peaks before upload. Quiet-purpose presets lower the loudness target. Rhythmic presets set an explicit tempo target and use an onset-matched crossfade when the adjacent cues support one. Tempo and continuity warnings are reported for review.
+
+Cue history checks normalized spectral patterns for very close matches in addition to exact PCM fingerprints and seeds. Publication retries concurrent Git conflicts and rechecks the current registry before uploading. New hosted cue batches carry their brief, and incomplete batches created before brief tracking cannot be resumed as fresh generations. Previously published batches can still be remastered when their complete fingerprints match the registry.
+
+Long text videos use 36 focus messages with more time to read each one. Ethiopian videos rotate the order of the seven reviewed photographs after each pass.

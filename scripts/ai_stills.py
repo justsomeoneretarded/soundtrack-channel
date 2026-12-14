@@ -69,22 +69,27 @@ def commons_photos(queries, limit=10):
     return images, credits
 
 
-def slideshow(frames, scratch, seconds, *, hold_seconds=PHOTO_SECONDS):
+def slideshow(frames, scratch, seconds, *, hold_seconds=PHOTO_SECONDS, rotate=False):
     tiles = []
     for index, (image, _, _) in enumerate(frames):
         image_path = scratch / f"photo-{index}.jpg"
         clip = scratch / f"photo-{index}.mp4"
         ImageOps.fit(image, (WIDTH, HEIGHT), Image.Resampling.LANCZOS).save(image_path, quality=94)
         subprocess.run(FFMPEG + [
-            "-loop", "1", "-framerate", "24", "-i", str(image_path), "-t", str(hold_seconds),
+            "-loop", "1", "-framerate", "1", "-i", str(image_path), "-t", str(hold_seconds),
             "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-threads", "2",
             "-pix_fmt", "yuv420p", str(clip),
         ], check=True)
         tiles.append(clip)
     playlist = scratch / "photos.ffconcat"
     count = math.ceil((seconds + 1) / hold_seconds)
+    order = []
+    for index in range(count):
+        turn, position = divmod(index, len(tiles))
+        candidate = (position + turn * 2) % len(tiles) if rotate else position
+        order.append(tiles[candidate])
     playlist.write_text("ffconcat version 1.0\n" + "".join(
-        f"file '{tiles[index % len(tiles)].name}'\n" for index in range(count)
+        f"file '{clip.name}'\n" for clip in order
     ), encoding="utf-8")
     reel = scratch / "photos.mp4"
     subprocess.run(FFMPEG + ["-f", "concat", "-safe", "1", "-i", str(playlist),
@@ -133,6 +138,6 @@ def still_presentation(title, seed, seconds, chapters, output, scratch, *, ethio
     }
     make_thumbnails(thumbnail_frames if ethiopian else frames, title, lead, output, seed, lead_person=lead_person,
                     first_headline=ethiopian_headlines.get(purpose, "ETHIO-JAZZ") if ethiopian else None)
-    reel = slideshow(frames, scratch, seconds, hold_seconds=21 if ethiopian else PHOTO_SECONDS)
+    reel = slideshow(frames, scratch, seconds, hold_seconds=21 if ethiopian else PHOTO_SECONDS, rotate=ethiopian)
     text = text_timeline(title, "", chapters, seconds, scratch / "text", (WIDTH, HEIGHT))
     return reel, text, credits

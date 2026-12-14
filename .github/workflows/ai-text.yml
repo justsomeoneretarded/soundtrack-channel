@@ -5,7 +5,7 @@ on:
       title:
         description: Title for the house mix
         type: string
-        required: true
+        default: Deep Focus
       mood:
         description: Optional house subgenre, instruments or mood
         type: string
@@ -14,7 +14,7 @@ on:
         description: How listeners will use the music
         type: choice
         options: ['General listening', 'Study', 'Work / Focus', 'Walking', 'Sleeping', 'Running', 'Workout', 'Relaxation', 'Meditation', 'Reading', 'Gaming']
-        default: 'General listening'
+        default: 'Work / Focus'
       length:
         description: Duration on GitHub-hosted CPUs
         type: choice

@@ -182,7 +182,7 @@ def characters_for(title, limit=4):
     return work_details(title, limit)[0]
 
 
-def gather(title, scratch, characters=(), others=()):
+def gather(title, scratch, characters=(), others=(), *, max_videos=10):
     """Download long scene compilations and clips featuring the named characters.
 
     Longer uploads come first: a scene pack holds many clean shots, where a trailer has a
@@ -193,8 +193,8 @@ def gather(title, scratch, characters=(), others=()):
     queries += ["all scenes", "official clip"]
     candidates = matching_uploads(title, queries, SCENE_WORDS, NOT_SCENES | TRAILERS, (30, 1500),
                                   interleave=True, others=others, prefer_long=True)
-    files, credits = download_uploads(candidates, scratch, VIDEO_FORMAT, 10, 7200, 18, timeout=420,
-                                      deadline_minutes=15, max_size="700M")
+    files, credits = download_uploads(candidates, scratch, VIDEO_FORMAT, max_videos, max_videos * 720,
+                                      max_videos + 8, timeout=420, deadline_minutes=15, max_size="700M")
     if len(files) < 3:
         trailers = matching_uploads(title, ["official trailer"], SCENE_WORDS, NOT_SCENES, (20, 400),
                                     others=others)

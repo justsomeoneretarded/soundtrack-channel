@@ -19,6 +19,20 @@ MESSAGES = (
     "Give the hard part another try.", "Set distractions aside.",
     "Return to what matters.", "Carry that focus into the next task.",
 )
+SESSION_NOTES = (
+    "Choose the smallest useful next step.", "Make your workspace quieter.",
+    "Give the next ten minutes to one task.", "Save the next idea for later.",
+    "Let the beat carry the pace.", "Work through one loose end.",
+    "Pause before switching tasks.", "Keep your hands on the job at hand.",
+    "Return to the last thing you were doing.", "Notice when your attention drifts.",
+    "Finish the sentence before starting another.", "Leave room to think.",
+    "Write down a distraction instead of following it.", "Stay with the problem a little longer.",
+    "You only need to take the next step.", "Check the work in front of you.",
+    "Keep the part that works and move on.", "Slow down before you speed up.",
+    "Build a little more than you planned.", "Make the final minutes count.",
+    "Put one unfinished thing in order.", "Leave yourself a clear next step.",
+    "Give the last task the same care as the first.", "Take stock of what you finished.",
+)
 INK = (246, 245, 232)
 
 
@@ -74,8 +88,14 @@ def text_presentation(output, scratch, seconds, thumbnail_movie):
     if not faces:
         raise RuntimeError(f"No usable face was detected in the official stills for {thumbnail_movie!r}.")
     make_thumbnails(output, faces)
-    cards = [(text_card(message), None, -1) for message in MESSAGES]
-    reel = slideshow(cards, scratch, seconds, hold_seconds=8)
+    if seconds <= 30:
+        messages, dwell = MESSAGES[:4], 8
+    else:
+        # Long sessions leave more breathing room and progress through distinct prompts.
+        messages = (*MESSAGES, *SESSION_NOTES)
+        dwell = max(15, (seconds + len(messages)) // len(messages))
+    cards = [(text_card(message), None, -1) for message in messages]
+    reel = slideshow(cards, scratch, seconds, hold_seconds=dwell)
     source = (f"{info['title']} — TMDB movie stills",
               f"https://www.themoviedb.org/{info['kind']}/{info['id']}/images/backdrops")
     return reel, source

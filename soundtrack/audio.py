@@ -101,7 +101,7 @@ def _follows(passages, previous, index):
     return before.source == after.source and before.end == after.start
 
 
-def write_mix(path, sources, passages, secs, rng, style="mix"):
+def write_mix(path, sources, passages, secs, rng, style="mix", *, cue_overlap=None):
     """Write an arranged float32 stereo stream and return [(start_seconds, source)].
 
     "mix" picks passages along an intensity arc, favouring natural continuations and similar
@@ -159,6 +159,8 @@ def write_mix(path, sources, passages, secs, rng, style="mix"):
                 clip = np.concatenate((previous, clip))
             else:
                 overlap = min(len(clip) // 4, int(rng.uniform(1.4, 3.8) * RATE), len(previous))
+                if cue_overlap and last_index is not None and timeline and timeline[-1][1] != passage.source:
+                    overlap = cue_overlap(previous, clip)
                 start_at = position + len(previous) - overlap
                 theta = np.linspace(0, math.pi / 2, overlap, dtype=np.float32)[:, None]
                 blend = previous[len(previous) - overlap:] * np.cos(theta) + clip[:overlap] * np.sin(theta)
