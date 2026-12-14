@@ -37,6 +37,10 @@ on:
         description: Re-render the exact registered playlist from the recovery run
         type: boolean
         default: false
+      upload_youtube:
+        description: Upload the finished video to YouTube and schedule it for 17:00 Ethiopia time
+        type: boolean
+        default: true
 permissions:
   actions: read
   contents: write
@@ -54,4 +58,5 @@ jobs:
       thumbnail_movie: ${{ inputs.thumbnail_movie }}
       recovery_run: ${{ inputs.recovery_run }}
       remaster: ${{ inputs.remaster }}
+      upload_youtube: ${{ inputs.upload_youtube }}
     secrets: inherit
