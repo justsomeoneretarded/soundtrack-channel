@@ -59,26 +59,37 @@ def _chunk(images, kinds, hold, output):
 
 
 def _fill(chunks, seconds, seed, scratch, name):
-    """Loop the chunks in a fresh order each pass (never the same chunk twice in a row)."""
-    rng, order, total = random.Random(seed), [], 0.0
-    while total < seconds + 2:
-        batch = list(range(len(chunks)))
-        if order:
-            rng.shuffle(batch)
-            if len(batch) > 1 and batch[0] == order[-1]:
-                batch.append(batch.pop(0))
-        for index in batch:
-            order.append(index)
-            total += chunks[index][1]
-            if total >= seconds + 2:
-                break
-    listing = scratch / f"{name}.ffconcat"
-    listing.write_text("ffconcat version 1.0\n" + "".join(
-        f"file '{chunks[index][0].as_posix()}'\n" for index in order), encoding="utf-8")
-    reel = scratch / f"{name}.mp4"
-    subprocess.run(FFMPEG + ["-f", "concat", "-safe", "0", "-i", str(listing), "-map", "0:v:0",
-                             "-c:v", "copy", "-t", str(seconds + 1), str(reel)], check=True)
-    return reel
+    """Loop the chunks in a fresh order each pass (never the same chunk twice in a row).
+
+    Joined clips come out slightly shorter than their measured lengths, which adds up over
+    an hour, so the result is measured and extended until it covers `seconds`.
+    """
+    from soundtrack.common import media_duration
+
+    margin, reel = 2.0, scratch / f"{name}.mp4"
+    for _ in range(4):
+        rng, order, total = random.Random(seed), [], 0.0
+        while total < seconds + margin:
+            batch = list(range(len(chunks)))
+            if order:
+                rng.shuffle(batch)
+                if len(batch) > 1 and batch[0] == order[-1]:
+                    batch.append(batch.pop(0))
+            for index in batch:
+                order.append(index)
+                total += chunks[index][1]
+                if total >= seconds + margin:
+                    break
+        listing = scratch / f"{name}.ffconcat"
+        listing.write_text("ffconcat version 1.0\n" + "".join(
+            f"file '{chunks[index][0].as_posix()}'\n" for index in order), encoding="utf-8")
+        subprocess.run(FFMPEG + ["-f", "concat", "-safe", "0", "-i", str(listing), "-map", "0:v:0",
+                                 "-c:v", "copy", "-t", str(seconds + 1), str(reel)], check=True)
+        length = media_duration(reel, stream="v:0") or 0.0
+        if length >= seconds + 0.5:
+            return reel
+        margin += seconds + 1.5 - length
+    raise RuntimeError(f"The picture came out {length:.1f}s long, short of {seconds}s")
 
 
 def motion_slideshow(frames, scratch, seconds, seed, hold=14.0):

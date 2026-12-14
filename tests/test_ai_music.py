@@ -260,3 +260,25 @@ def test_stills_fall_back_to_broader_photo_searches(monkeypatch, tmp_path):
     assert reel == "reel.mp4" and len(credits) == 4
     assert asked[0] == ["City After Midnight"]
     assert asked[1][:2] == ["rainy night", "felt piano"] and "library reading room" in asked[1]
+
+
+def test_looped_picture_is_extended_when_joins_come_out_short(tmp_path, monkeypatch):
+    import subprocess
+
+    import soundtrack.common
+
+    clip = tmp_path / "chunk.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=4",
+                    "-pix_fmt", "yuv420p", str(clip)], check=True)
+    real = soundtrack.common.media_duration
+    calls = []
+
+    def short_first(path, stream=None):
+        calls.append(path)
+        length = real(path, stream)
+        return length - 3 if len(calls) == 1 else length  # The first join comes out 3 s short.
+
+    monkeypatch.setattr(soundtrack.common, "media_duration", short_first)
+    reel = ai_motion._fill([(clip, 4.0)], 20, 0, tmp_path, "loop")
+    assert len(calls) == 2 and real(reel, "v:0") >= 20.5
+    assert "ACESTEP_GENERATION_TIMEOUT" in (__import__("pathlib").Path("scripts/setup-ace-cpu.sh").read_text())

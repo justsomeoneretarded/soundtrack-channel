@@ -1,0 +1,127 @@
+"""The YouTube uploader with a fake API: slot choice, duplicate protection and the request it sends."""
+from datetime import datetime, timezone
+import json
+
+import pytest
+
+from scripts import youtube_upload as yt
+
+CHANNEL = "UC" + "a" * 22
+
+
+class Call:
+    def __init__(self, result):
+        self.result = result
+
+    def execute(self, num_retries=0):
+        return self.result
+
+
+class FakeInsert:
+    def next_chunk(self, num_retries=0):
+        return None, {"id": "abcdefghijk"}
+
+
+class FakeYouTube:
+    def __init__(self, videos=(), channel=CHANNEL):
+        self.videos_on_channel, self.channel, self.inserted, self.thumbnail = list(videos), channel, None, None
+
+    def channels(self):
+        fake = self
+
+        class Channels:
+            def list(self, **_):
+                return Call({"items": [{"id": fake.channel, "contentDetails": {"relatedPlaylists": {"uploads": "UU"}}}]})
+        return Channels()
+
+    def playlistItems(self):
+        fake = self
+
+        class Items:
+            def list(self, **_):
+                return Call({"items": [{"contentDetails": {"videoId": v["id"]}} for v in fake.videos_on_channel]})
+        return Items()
+
+    def videos(self):
+        fake = self
+
+        class Videos:
+            def list(self, **_):
+                return Call({"items": fake.videos_on_channel})
+
+            def insert(self, part, body, notifySubscribers, media_body):
+                fake.inserted = body
+                return FakeInsert()
+        return Videos()
+
+    def thumbnails(self):
+        fake = self
+
+        class Thumbnails:
+            def set(self, videoId, media_body):
+                fake.thumbnail = videoId
+                return Call({})
+        return Thumbnails()
+
+
+@pytest.fixture
+def kit(tmp_path):
+    (tmp_path / "original-music.mp4").write_bytes(b"\0" * 1024)
+    (tmp_path / "thumbnail.jpg").write_bytes(b"\xff\xd8\xff" + b"\0" * 100)
+    (tmp_path / "youtube-title.txt").write_text("Deep Focus | 1 Hour of Original House Music\n")
+    (tmp_path / "youtube-description.txt").write_text("An hour of house.\n\n#HouseMusic\n")
+    (tmp_path / "youtube-tags.txt").write_text("deep house, focus music, ai music\n")
+    return yt.load_kit(tmp_path)
+
+
+NOON = datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc)
+
+
+def test_next_slot_skips_taken_days_and_needs_lead_time():
+    hours = (14,)
+    assert yt.next_slot(set(), NOON, hours) == datetime(2026, 12, 15, 14, tzinfo=timezone.utc)
+    late = datetime(2026, 12, 15, 13, 50, tzinfo=timezone.utc)
+    assert yt.next_slot(set(), late, hours) == datetime(2026, 12, 16, 14, tzinfo=timezone.utc)
+    taken = {datetime(2026, 12, 15, 14, tzinfo=timezone.utc)}
+    assert yt.next_slot(taken, NOON, hours) == datetime(2026, 12, 16, 14, tzinfo=timezone.utc)
+
+
+def test_upload_schedules_privately_with_marker_and_thumbnail(kit):
+    service = FakeYouTube(videos=[{"id": "zzzzzzzzzzz", "snippet": {"tags": []},
+                                   "status": {"publishAt": "2026-12-15T14:00:00Z"}}])
+    receipt = yt.upload(kit, service, CHANNEL, "123", now=NOON, hours=(14,))
+    status = service.inserted["status"]
+    assert status["privacyStatus"] == "private" and status["publishAt"] == "2026-12-16T14:00:00Z"
+    assert service.inserted["snippet"]["tags"][0] == "soundtrack-run-123"
+    assert service.inserted["snippet"]["categoryId"] == "10"
+    assert receipt["url"] == "https://youtu.be/abcdefghijk" and receipt["thumbnail"]
+    assert "Ethiopia time" in yt.summary(receipt) and "17:00" in yt.summary(receipt)
+
+
+def test_rerun_never_uploads_twice(kit):
+    service = FakeYouTube(videos=[{"id": "existing123", "snippet": {"tags": ["soundtrack-run-123"]}, "status": {}}])
+    receipt = yt.upload(kit, service, CHANNEL, "123", now=NOON, hours=(14,))
+    assert receipt["status"] == "already_uploaded" and service.inserted is None
+
+
+def test_wrong_channel_and_bad_settings_are_refused(kit, monkeypatch):
+    with pytest.raises(yt.UploadError, match="different channel"):
+        yt.upload(kit, FakeYouTube(channel="UC" + "b" * 22), CHANNEL, "1", now=NOON)
+    with pytest.raises(yt.UploadError, match="UC"):
+        yt.upload(kit, FakeYouTube(), "@myhandle", "1", now=NOON)
+    monkeypatch.setenv("YOUTUBE_PUBLISH_HOURS_UTC", "25")
+    with pytest.raises(yt.UploadError):
+        yt.publish_hours()
+
+
+def test_metadata_fits_youtube_limits(tmp_path, kit):
+    tags = yt.limit_tags([f"tag number {index}" for index in range(100)])
+    assert sum(len(tag) + 2 for tag in tags) + len(tags) - 1 <= 500
+    assert len(yt.limit_title("x" * 300)) == 100
+    assert len(yt.limit_description("é" * 4000).encode()) <= 5000
+    assert yt.main([str(kit["folder"]), "--dry-run"]) == 0
+    missing = tmp_path / "empty"
+    missing.mkdir()
+    assert yt.main([str(missing), "--dry-run"]) == 1
+    assert not (kit["folder"] / "youtube-upload.json").exists()
+    json.dumps(yt.summary({"status": "already_uploaded", "url": "u"}))

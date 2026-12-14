@@ -46,6 +46,10 @@ on:
         description: Re-render the exact registered playlist from the recovery run
         type: boolean
         default: false
+      upload_youtube:
+        description: Upload the finished video to YouTube and schedule it (needs YOUTUBE_OAUTH_JSON and YOUTUBE_CHANNEL_ID)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       title:
@@ -81,6 +85,9 @@ on:
       remaster:
         type: boolean
         default: false
+      upload_youtube:
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -97,6 +104,16 @@ jobs:
       missing: ${{ steps.plan.outputs.missing }}
       recovered: ${{ steps.plan.outputs.recovered }}
     steps:
+      - name: Check the YouTube settings before any work (only when uploading)
+        if: inputs.upload_youtube
+        env:
+          YOUTUBE_OAUTH_JSON: ${{ secrets.YOUTUBE_OAUTH_JSON }}
+          YOUTUBE_CHANNEL_ID: ${{ vars.YOUTUBE_CHANNEL_ID }}
+          LENGTH: ${{ inputs.length }}
+        run: |
+          [ -n "$YOUTUBE_OAUTH_JSON" ] || { echo "::error::Add the YOUTUBE_OAUTH_JSON secret (Settings > Secrets and variables > Actions)."; exit 1; }
+          [[ "$YOUTUBE_CHANNEL_ID" =~ ^UC[A-Za-z0-9_-]{22}$ ]] || { echo "::error::Set the YOUTUBE_CHANNEL_ID variable to the channel's UC... ID."; exit 1; }
+          [[ "$LENGTH" != "30 seconds"* ]] || { echo "::error::Previews are not uploaded; choose 5, 60 or 70 minutes."; exit 1; }
       - name: Choose the jobs and preserve any recovered cues
         id: plan
         env:
@@ -500,3 +517,42 @@ jobs:
           compression-level: 0
           overwrite: true
           retention-days: 7
+
+  youtube:
+    needs: [plan, publish]
+    if: |
+      !cancelled() && inputs.upload_youtube && needs.publish.result == 'success' &&
+      needs.plan.outputs.mode != 'preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # One upload at a time, so two runs never pick the same publication slot.
+    concurrency:
+      group: youtube-upload-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the YouTube client
+        run: python -m pip install "--only-binary=:all:" 'google-api-python-client==2.187.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.artifact }}
+          path: upload/
+      - name: Upload to YouTube and schedule it
+        env:
+          YOUTUBE_OAUTH_JSON: ${{ secrets.YOUTUBE_OAUTH_JSON }}
+          YOUTUBE_CHANNEL_ID: ${{ vars.YOUTUBE_CHANNEL_ID }}
+          YOUTUBE_PUBLISH_HOURS_UTC: ${{ vars.YOUTUBE_PUBLISH_HOURS_UTC }}
+        run: python -m scripts.youtube_upload upload
+      - name: Keep the upload receipt (no credentials)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-upload-${{ github.run_id }}-${{ github.run_attempt }}
+          path: upload/youtube-upload.json
+          if-no-files-found: ignore
+          retention-days: 30

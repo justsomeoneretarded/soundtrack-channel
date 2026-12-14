@@ -19,6 +19,8 @@ cd "$root"
 # The planning language model needs a GPU; on CPU the server runs the music model alone,
 # and every request supplies its own tempo, key, time signature and section outline.
 export ACESTEP_DEVICE=cpu ACESTEP_INIT_LLM=false ACESTEP_USE_FLASH_ATTENTION=false
+# The server stops a generation after 10 minutes by default; a 4-minute cue takes longer on CPU.
+export ACESTEP_GENERATION_TIMEOUT="${ACESTEP_GENERATION_TIMEOUT:-7200}"
 export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
 nohup python -m acestep.api_server --host 127.0.0.1 --port 8001 >"$RUNNER_TEMP/ace-step.log" 2>&1 </dev/null &
 pid=$!

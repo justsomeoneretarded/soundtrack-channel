@@ -99,3 +99,22 @@ python -m scripts.ai_music --history ai-history --title "City After Midnight" \
 - **House**: thumbnails are original artwork (a colour field, a glow, rings, bars or waves, and a headline for the purpose). The video shows up to 60 different messages, about one a minute, fading in and out over a slowly drifting background.
 
 Film stills and footage can still receive copyright claims. Photos from Commons are reusable under their licenses when credited, which the description does.
+
+## Automatic YouTube uploads (house mixes)
+
+**Daily house mix to YouTube** runs every morning at 08:23 Ethiopia time. It makes a 60-minute house mix with the next title from its list, uploads it as **private**, and uses YouTube's own scheduler to make it **public at 17:00 Ethiopia time**. If a run finishes too late for that day's slot, or the slot is already taken, the video takes the next free day. This works the same way as the Protestant-Mezmur uploader.
+
+One-time setup (done once per channel):
+
+| Where | Name | Value |
+| --- | --- | --- |
+| Settings → Secrets and variables → Actions → **Secrets** | `YOUTUBE_OAUTH_JSON` | `{"client_id": "…", "client_secret": "…", "refresh_token": "…"}` for the house-music channel, made in Google's OAuth Playground with the scope `https://www.googleapis.com/auth/youtube.force-ssl` |
+| Settings → Secrets and variables → Actions → **Variables** | `YOUTUBE_CHANNEL_ID` | The channel's `UC…` ID |
+| Variables (optional) | `YOUTUBE_PUBLISH_HOURS_UTC` | Release hours in UTC, e.g. `14` (17:00 EAT, the default) or `6,14` |
+
+- **Manual runs:** **Render house music with motivational text** has an **upload_youtube** box, ticked by default. Untick it to only make the video.
+- **Upload an earlier run:** **Publish an AI mix to YouTube** takes a finished run's ID and uploads that video without rendering again.
+- **No duplicates:** every upload is tagged with the run that made it, and the uploader checks the channel for that tag first, so re-running never posts twice.
+- **Thumbnails:** the first thumbnail is set automatically. YouTube allows custom thumbnails only on channels that have verified a phone number; without that, the video still uploads and the run shows a warning.
+- **Checking a run:** each upload run's summary shows the video link and when it goes public, and keeps a `youtube-upload.json` receipt.
+- **Stopping the schedule:** to pause the daily run, open **Actions → Daily house mix to YouTube → ⋯ → Disable workflow**. GitHub also pauses scheduled workflows after 60 days without any repository activity.

@@ -179,6 +179,7 @@ def test_reel_alternates_videos_and_fills_the_video(tmp_path, monkeypatch):
     assert reel.best_shot(shots).person == 0
     monkeypatch.setattr(reel, "_chunk", lambda group, output, draft, mask: (output.touch(), 40.0)[1])
     monkeypatch.setattr(reel.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(reel, "media_duration", lambda path, stream=None: 602.0)
     picture, unique = reel.build_reel(shots * 3, tmp_path, 600, seed=1)
     assert picture == tmp_path / "reel.mp4"
     files = [line for line in (tmp_path / "reel.ffconcat").read_text().splitlines() if line.startswith("file")]
