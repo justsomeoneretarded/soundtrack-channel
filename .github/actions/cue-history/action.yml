@@ -1,0 +1,32 @@
+name: Load cue history (read-only)
+description: >
+  Check out the ai-cue-history branch into .cue-history without keeping any credentials, or
+  start an empty history when the branch does not exist yet (the publish job creates it).
+inputs:
+  token:
+    description: A token that can read the repository
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: branch
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ github.repository }}
+      run: |
+        if curl -fsS -o /dev/null -H "Authorization: Bearer $TOKEN" \
+            "$GITHUB_API_URL/repos/$REPOSITORY/branches/ai-cue-history"; then
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "exists=false" >> "$GITHUB_OUTPUT"
+          mkdir -p .cue-history
+          echo "::notice::No ai-cue-history branch yet. It will be created when this video is published."
+        fi
+    - if: steps.branch.outputs.exists == 'true'
+      uses: actions/checkout@v4
+      with:
+        ref: ai-cue-history
+        path: .cue-history
+        token: ${{ inputs.token }}
+        persist-credentials: false

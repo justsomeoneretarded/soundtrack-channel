@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       title:
-        description: Display title or movie/show name
+        description: Title for the video (vary it between uploads)
         type: string
         default: 'Ethiopian Night Sessions'
       mood:
-        description: Optional instruments, rhythm or mood
+        description: Optional mood or instruments in plain words (e.g. "rainy evening, saxophone")
         type: string
         default: ''
       purpose:
@@ -16,12 +16,17 @@ on:
         options: ['General listening', 'Study', 'Work / Focus', 'Walking', 'Sleeping', 'Running', 'Workout', 'Relaxation', 'Meditation', 'Reading', 'Gaming']
         default: 'Study'
       length:
-        description: Duration on GitHub-hosted CPUs
+        description: Start with a preview, then make the full mix
         type: choice
-        options: ['30 seconds (GitHub CPU)', '5 minutes (GitHub CPU)', '60 minutes (GitHub CPU)', '70 minutes (GitHub CPU)']
-        default: '5 minutes (GitHub CPU)'
+        options: ['30 seconds', '5 minutes', '60 minutes', '70 minutes']
+        default: '5 minutes'
+      runner:
+        description: Where the music is generated (the GPU option needs a registered self-hosted runner)
+        type: choice
+        options: ['GitHub CPU (free)', 'Self-hosted GPU']
+        default: 'GitHub CPU (free)'
       recovery_run:
-        description: Optional earlier hosted 60- or 70-minute run with available cue batches
+        description: Optional earlier CPU run whose unexpired cues should be reused
         type: string
         default: ''
       remaster:
@@ -39,6 +44,7 @@ jobs:
       mood: ${{ inputs.mood }}
       purpose: ${{ inputs.purpose }}
       length: ${{ inputs.length }}
+      runner: ${{ inputs.runner }}
       visual_mode: stills
       profile: ethiopian
       recovery_run: ${{ inputs.recovery_run }}

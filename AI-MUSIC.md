@@ -1,70 +1,101 @@
-# Original AI music workflow
+# Original AI music workflows
 
-This is a manual workflow for a five-minute preview or a 60-minute cinematic instrumental mix. The taste input is an optional mood and instrumentation prompt. The title appears on the artwork and in the upload text.
+Three workflows make original instrumental mixes with [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5), an open-source music model, and package each one for YouTube:
 
-## Runner setup
+| Workflow | Music | Picture |
+| --- | --- | --- |
+| **Render original AI music** | Cinematic instrumental, or your own mood | A slowly moving slideshow of real photos (default), or a film-scene reel |
+| **Render Ethiopian-inspired AI music** | Ethio-jazz across the four qenet (Tizita, Bati, Ambassel, Anchihoye) | Ethiopian photography with slow pans, zooms and dissolves |
+| **Render house music with motivational text** | Instrumental deep house, shaped like a DJ set | Calm messages over a drifting colour field |
 
-1. Install [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) on a Linux machine with a supported GPU and start its API on loopback port 8001. From an ACE-Step checkout with its documented dependencies installed, run `uv run acestep-api --host 127.0.0.1 --port 8001`. Verify with `curl --fail http://127.0.0.1:8001/health`.
-2. Register that machine as a GitHub Actions self-hosted runner with the custom label `ace-step`. Install FFmpeg, FFprobe, and DejaVu Sans fonts on the runner. If the API requires authentication, configure an `ACESTEP_API_KEY` repository secret matching the server.
-3. In **Actions → Render original AI music → Run workflow**, enter a title. Use the default five-minute preview to judge the cues and transitions before making an hour. Download the `original-ai-music` artifact.
+Every run produces:
 
-The workflow generates three cues for a preview or 16 cues for a full mix. It uses AI-generated audio and the soundtrack workflow’s film imagery and exports an MP4, thumbnail, YouTube title, and YouTube description. It sends the mood brief to the local model along with cue-specific form, harmony, rhythmic changes, and orchestration instructions. Use a descriptive mood and instrumentation rather than asking it to copy a film score. Check the license of the checkpoint you install for your intended use.
+| File | Purpose |
+| --- | --- |
+| `original-music.mp4` | 1280×720 video at YouTube's −14 LUFS reference, with chapters |
+| `short.mp4` | 45-second vertical Short from the most intense stretch (5-minute and longer mixes) |
+| `thumbnail.jpg` … `thumbnail-10.jpg` | Ten thumbnail options |
+| `youtube-title.txt`, `youtube-title-options.txt` | Five titles in different shapes, all under 100 characters |
+| `youtube-description.txt` | A readable description with chapters, the instruments, keys and tempo, and photo credits |
+| `youtube-tags.txt` | Tags within YouTube's limit |
+| `audio-quality.json` | Loudness, true peak, joins, beat, and a variety report for every cue |
+| `manifest.json` | Everything above, plus each cue's plan |
 
-The script can also run locally from the repository root with the ACE-Step server available and the repository requirements installed. Pass local footage with `--clips` to render from files.
+## Run it
+
+Open **Actions**, pick a workflow, enter a title, and run. Start with **30 seconds** or **5 minutes** to hear the sound, then make **60** or **70 minutes**. Vary the title between uploads: the title also seeds the thumbnails and photo order.
+
+| Input | Effect |
+| --- | --- |
+| `purpose` | Study, Work / Focus, Sleeping, Workout… Sets how much the music may change, its energy range and tempo |
+| `mood` | Optional plain words such as "rainy night, felt piano, cello". Added to every cue's description |
+| `length` | 30 seconds, 5, 60 or 70 minutes |
+| `runner` | **GitHub CPU (free)**, or **Self-hosted GPU** (see below) |
+| `visual_mode` | `stills` (default) or `footage` (film scenes from YouTube; see the README's notes on sign-in and rights) |
+| `image_query` | Optional photo search for `stills`, such as "Tokyo street at night" |
+| `thumbnail_movie` | House workflow only. Blank makes original artwork; a movie name uses its TMDB stills instead |
+
+## How each cue is written
+
+ACE-Step reads two texts: a **caption** for the overall sound and a **lyrics** field that works as a script for how the music unfolds. The workflows write both for every cue (`scripts/ai_plan.py`):
+
+- **Caption**: the genre, the cue's lead and supporting instruments, the energy at this point in the hour, and the listening purpose, in plain words. Music-theory jargon is left out because the model follows plain descriptions much better.
+- **Section outline** in the lyrics field, for example `[Intro - felt piano alone]`, `[Theme - adding solo cello]`, `[Bridge - melody on solo cello]`, `[Outro - felt piano, fade out]`. Instrumental cues send only these tags.
+- **Key**: the hour moves between related keys (neighbours on the circle of fifths and relative major/minor), then returns home for the last cue.
+- **Tempo**: follows the hour's energy within the purpose's range. Walking, Running and Workout stay inside their BPM range.
+- **Time signature**: 6/8 for Ethio-jazz (4/4 for walking, running and workouts), 4/4 for house, occasional 3/4 for reading and relaxation.
+- **Lead instrument**: rotates cue by cue, and no lead-and-partner pairing repeats within a video.
+
+The purpose sets a complexity budget. Sleep and meditation cues have three gentle sections and no drums; study and focus cues stay steady with four sections; general listening and gaming get a full arc with a climax. Every purpose still changes across the hour.
+
+On a GPU server, ACE-Step's planning language model can also lay out each cue (its "thinking" mode). The GPU job turns it on; set the repository variable `ACESTEP_THINKING` to `false` to turn it off. The CPU runners cannot load it.
+
+## Quality checks
+
+Each cue is checked as soon as it is generated:
+
+- **Duplicates**: exact decoded-audio fingerprints, seeds, and close spectral matches against every cue ever published by this repository.
+- **Beat**: for rhythmic purposes, whether the measured pulse matches the requested tempo.
+- **Variety**: how often the harmony changes, whether the cue repeats one short pattern exactly (a stuck loop), and the longest stretch where nothing moves. Sleep and meditation music is meant to be still, so it is reported but never rejected.
+
+A cue that fails the beat or variety check is generated once more, if the job has time left, and the better of the two is kept. A failed generation is retried once with a new seed.
+
+The finished mix follows the cue plan's order (its energy arc and key path), joins cues with crossfades (beat-matched for rhythmic purposes), and is mastered with a single gain to YouTube's −14 LUFS reference, or quieter for sleep, meditation, reading and relaxation. A limiter running at four times the sample rate catches peaks between samples, so AAC encoding does not clip. `audio-quality.json` lists every cue's key, tempo, lead and variety, the hour's spread of keys and instruments, and any warnings.
+
+## Keep each generation fresh
+
+The `ai-cue-history` branch records every published cue. The publish job creates it on first use; keep it after artifacts expire. Jobs that generate or render music only read it. The final **publish** job is the only one that can write to the repository: it records the new cues, retrying if another run published at the same moment, and only then releases the artifact. If a cue was published by another run in the meantime, nothing is released.
+
+## GitHub CPU runs
+
+The free option runs ACE-Step's CPU build on standard Ubuntu runners. Each cue of a 60- or 70-minute mix is generated in its own job, all at once (public repositories can run 20 jobs at a time), and a final job assembles the mix. CPU generation is slow: a full hour can take several hours. Python packages are cached between runs; the model weights (about 10 GB) are larger than GitHub's cache allows and download in each job.
+
+If a cue job fails, re-run the failed jobs while the other cue artifacts are available (three days), or start a new run with that run's ID as **recovery_run**. Use the same title, mood, purpose and length. To re-render a published mix from the same cues, enter its run ID as **recovery_run** and enable **remaster**.
+
+## Self-hosted GPU
+
+1. On a Linux machine with a supported GPU, install ACE-Step 1.5 and start its API on port 8001: from an ACE-Step checkout, `uv run acestep-api --host 127.0.0.1 --port 8001`. Check it with `curl --fail http://127.0.0.1:8001/health`.
+2. Register the machine as a self-hosted runner with the label `ace-step`, and install FFmpeg and DejaVu fonts on it. If the API needs a key, add it as the `ACESTEP_API_KEY` secret.
+3. Set the repository variable `ACESTEP_GPU_RUNNER` to `true`. Until then the workflows refuse the GPU option instead of waiting for a runner that does not exist.
+
+Check the license of the checkpoint you install for your intended use.
+
+## Run locally
+
+With an ACE-Step server running (set `ACESTEP_SERVER` if it is not on `127.0.0.1:8001`):
 
 ```bash
 mkdir -p ai-history
 python -m scripts.ai_music --history ai-history --title "City After Midnight" \
-  --mood "restrained noir jazz, brushed drums, electric piano, warm bass" \
-  --minutes 5 --out ai-output
+  --mood "rainy night, felt piano, cello" --purpose Study --minutes 5 --out ai-output
 ```
 
-## GitHub-hosted CPU test
+`--preview` makes the 30-second version. Pass `--clips` with `--visual-mode footage` to use your own video files. The tests run the whole pipeline against a fake ACE-Step server, so no GPU is needed: `python -m pytest tests/test_ai_music.py`.
 
-Select **30 seconds (GitHub CPU)** to generate a short instrumental cue on the standard Ubuntu runner. This experimental mode installs the CPU build of PyTorch and runs ACE-Step locally on the runner without a GPU, account secret, or music API subscription. Find the result in the `original-ai-music-cpu-preview` artifact. The numeric five-minute and 60-minute options use the GPU runner described above.
+## Visual sources
 
+- **Ethiopian**: seven reviewed photographs in `scripts/assets/ethiopian`, plus up to 20 freely licensed landscape photos found on Wikimedia Commons for each run (coffee ceremony, Lalibela, Simien Mountains, Gondar, Lake Tana and more). Maps, flags, scans, blurry or flat images are skipped, and every photo is credited. The thumbnails use only the reviewed photos.
+- **Stills**: TMDB stills are used only when TMDB finds the exact work named in the title; otherwise the title (or `image_query`) is searched on Wikimedia Commons.
+- **House**: thumbnails are original artwork (a colour field, a glow, rings, bars or waves, and a headline for the purpose). The video shows up to 60 different messages, about one a minute, fading in and out over a slowly drifting background.
 
-## Keep each generation fresh
-
-GitHub Actions uses the `ai-cue-history` branch as a durable registry of decoded-audio SHA-256 fingerprints and generation seeds. Keep that branch even after artifacts expire. Both preview and playlist jobs read the same history, generate fresh seeds, reject exact decoded-audio matches, and push new records before uploading an artifact. If a concurrent job changes the history first, the second push fails and the job uploads nothing. For local runs, reuse the same `--history` directory to keep a separate local history.
-
-Long mixes play freshly generated cues in sequence with crossfades. If there is insufficient fresh audio to fill the requested duration, the run fails before rendering. The registry starts when this feature is enabled. Older exports have no recorded cue fingerprints, and exact fingerprint checks cannot guarantee that two independently generated cues will sound different.
-
-
-## One hour on GitHub-hosted CPUs
-
-Select **60 minutes (GitHub CPU)** to generate 16 four-minute cues across standard Ubuntu jobs, with up to eight jobs running at once. The final job downloads the cue batches, verifies their fingerprints against each other and the most recent registry snapshot, then renders and publishes exactly one hour. The final artifact is named `original-ai-music-cpu-playlist`.
-
-If a batch job fails, rerun the failed jobs while the successful cue artifacts are still available. The final render starts only after every cue job succeeds, and fails before publishing if the fresh cues are too short or a duplicate is detected. Cue artifacts expire after three days. This mode benchmarks longer CPU generation and can take substantially longer than the short preview.
-
-## Arrangement, visuals, and chapters
-
-The playlist orders cues along a quiet-to-full-to-quiet intensity curve, with a reflective dip midway. It uses estimated pulse and pitch-class content to favor compatible joins, shortens sustained near-silence within cues, and crossfades without reusing audio. The MP4 uses the soundtrack workflow’s graded scene reel, dissolves, and on-screen titles. Thumbnail options use TMDB stills when configured or frames from the source footage. The description credits the visual sources. Film imagery can still receive copyright claims. Multi-cue exports include embedded chapters and matching YouTube timestamps.
-
-To revise a published hosted playlist while its batches remain available, select **60 minutes (GitHub CPU)**, enter its completed run ID as **recovery_run**, and enable **remaster**. This requires an exact match to one registered cue batch and creates a new edit of that playlist. Regular generation runs still reject previously published cues.
-
-Select **5 minutes (GitHub CPU)** to generate an opening, rhythmic middle, and closing cue in three parallel jobs. The final job uses the same arrangement, duplicate check, film reel, thumbnail options, and chapters as the hosted hour.
-
-Select **70 minutes (GitHub CPU)** for a longer mix from 19 fresh four-minute cues. AI exports target **−11 LUFS** with peak limiting. The achieved loudness can be lower when the mix has large peaks. The soundtrack workflow retains its own loudness setting.
-
-## Listening purpose and visual workflows
-
-All three AI workflows offer a **Purpose** dropdown. Study, Work / Focus, Walking, Sleeping, Running, Workout, Relaxation, Meditation, Reading, Gaming, and General listening provide different music directions. They guide the model's rhythm, dynamics, and arrangement. Treat BPM ranges as prompt targets.
-
-- **Render original AI music** defaults to a film-scene reel and also offers real still images.
-- The **stills** setting in **Render original AI music** keeps the soundtrack-style thumbnail layout and searches TMDB for official stills when available. A custom photo query searches Wikimedia Commons instead. The slideshow uses photos, and its upload description credits the sources.
-- **Render Ethiopian-inspired AI music** starts with a tizita-inspired Ethio-jazz brief and Ethiopian photography. It uses the same thumbnail typography with a real photo and a purpose-specific headline such as **ETHIO-JAZZ STUDY**. Thumbnails use place and coffee images from that collection, without portrait-led artwork.
-
-- **Render house music with motivational text** uses original instrumental house and text cards on a plain background. It generates ten short focus headlines over real character stills from the selected **thumbnail_movie**. The stills are sourced through TMDB and appear only in thumbnails. The video itself contains text on a plain background.
-
-The still-photo mode does not extract frames from video. Wikimedia Commons photos are filtered for reusable licenses and credited in the export. The playlist cue history is shared by all three workflows.
-
-## Minimal inputs and quality checks
-
-For movie mixes, enter the title. For Ethiopian and text-only house mixes, you can run with the supplied defaults. Purpose, mood and the thumbnail movie are optional ways to steer the result. The default hosted mix is five minutes.
-
-AI exports include `audio-quality.json` with final measured loudness and true peak, quiet gaps, cue transitions and pulse coverage. The workflow limits excessive encoded peaks before upload. Quiet-purpose presets lower the loudness target. Rhythmic presets set an explicit tempo target and use an onset-matched crossfade when the adjacent cues support one. Tempo and continuity warnings are reported for review.
-
-Cue history checks normalized spectral patterns for very close matches in addition to exact PCM fingerprints and seeds. Publication retries concurrent Git conflicts and rechecks the current registry before uploading. New hosted cue batches carry their brief, and incomplete batches created before brief tracking cannot be resumed as fresh generations. Previously published batches can still be remastered when their complete fingerprints match the registry.
-
-Long text videos use 36 focus messages with more time to read each one. Ethiopian videos rotate the order of the seven reviewed photographs after each pass.
+Film stills and footage can still receive copyright claims. Photos from Commons are reusable under their licenses when credited, which the description does.

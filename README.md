@@ -1,5 +1,7 @@
 # Soundtrack Video
 
+For original AI-generated mixes (cinematic, Ethio-jazz and house), see [AI-MUSIC.md](AI-MUSIC.md).
+
 Enter a movie or show title in GitHub Actions to produce a long-form cinematic soundtrack video, a matching thumbnail, a vertical Shorts teaser, and ready-to-paste YouTube copy with chapters and tags.
 
 ## Run on GitHub
@@ -103,7 +105,9 @@ python render.py --help
 | `soundtrack/titles.py` | Title options |
 | `soundtrack/video.py` | FFmpeg filter graphs for the main video and the Short |
 | `soundtrack/metadata.py` | Chapters, YouTube title, description, tags, and manifest |
-| `tests/` | Unit tests and an end-to-end render with synthetic audio (`python -m pip install pytest && python -m pytest`) |
+| `scripts/` | The original AI music workflows (see [AI-MUSIC.md](AI-MUSIC.md)) |
+| `.github/actions/ai-film-tools` | Setup shared by every workflow: FFmpeg, fonts, YouTube sign-in, face models |
+| `tests/` | Unit tests, an end-to-end render with synthetic audio, and the AI pipeline against a fake ACE-Step server (`python -m pip install pytest && python -m pytest`) |
 
 ## Ten repositories reviewed
 
