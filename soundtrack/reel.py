@@ -155,27 +155,34 @@ def build_reel(shots, scratch, seconds, seed, draft=False):
     if not chunks:
         return None, 0.0
     unique = sum(length for _, length in chunks)
-    # Repeat in a fresh shuffled order each pass, never playing the same chunk twice in a row.
-    rng, order, total = random.Random(seed), [], 0.0
-    while total < seconds + 5:
-        batch = list(range(len(chunks)))
-        if order:
-            rng.shuffle(batch)
-            if len(batch) > 1 and batch[0] == order[-1]:
-                batch.append(batch.pop(0))
-        for index in batch:
-            order.append(index)
-            total += chunks[index][1]
-            if total >= seconds + 5:
-                break
-    listing = scratch / "reel.ffconcat"
-    lines = ["ffconcat version 1.0"] + [f"file '{chunks[i][0].as_posix()}'" for i in order]
-    listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    # Give the compositor and teaser one continuous video input with a seekable timeline.
-    reel = scratch / "reel.mp4"
-    subprocess.run(FFMPEG + ["-f", "concat", "-safe", "0", "-i", str(listing),
-                             "-map", "0:v:0", "-c:v", "copy", "-t", str(seconds + 2),
-                             str(reel)], check=True)
+    # Joined chunks come out slightly shorter than their measured lengths, which adds up over
+    # an hour (an hour-long reel once came out 11 s short), so measure and extend if needed.
+    margin, reel = 5.0, scratch / "reel.mp4"
+    for _ in range(4):
+        # Repeat in a fresh shuffled order each pass, never playing the same chunk twice in a row.
+        rng, order, total = random.Random(seed), [], 0.0
+        while total < seconds + margin:
+            batch = list(range(len(chunks)))
+            if order:
+                rng.shuffle(batch)
+                if len(batch) > 1 and batch[0] == order[-1]:
+                    batch.append(batch.pop(0))
+            for index in batch:
+                order.append(index)
+                total += chunks[index][1]
+                if total >= seconds + margin:
+                    break
+        listing = scratch / "reel.ffconcat"
+        lines = ["ffconcat version 1.0"] + [f"file '{chunks[i][0].as_posix()}'" for i in order]
+        listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        # Give the compositor and teaser one continuous video input with a seekable timeline.
+        subprocess.run(FFMPEG + ["-f", "concat", "-safe", "0", "-i", str(listing),
+                                 "-map", "0:v:0", "-c:v", "copy", "-t", str(seconds + 2),
+                                 str(reel)], check=True)
+        length = media_duration(reel, stream="v:0") or 0.0
+        if length >= seconds + 0.5:
+            break
+        margin += seconds + 2.5 - length
     print(f"Built a {unique / 60:.1f}-minute reel from {len(shots)} shots in {len(chunks)} chunks.",
           flush=True)
     return reel, unique
