@@ -164,6 +164,8 @@ def main():
     custom_mood = " ".join(args.mood.split())
     image_query = " ".join(args.image_query.split())
     ethiopian = args.profile == "ethiopian"
+    if ethiopian:
+        args.visual_mode = "stills"
     palette = ETHIOPIAN_BRIEF if ethiopian else custom_mood or DEFAULT_MOOD
     house = args.profile == "house"
     if house:

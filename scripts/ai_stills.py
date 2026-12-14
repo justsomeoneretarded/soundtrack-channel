@@ -3,6 +3,7 @@ import html
 import io
 import json
 import math
+from pathlib import Path
 import re
 import subprocess
 from urllib.parse import urlencode
@@ -91,6 +92,23 @@ def slideshow(frames, scratch, seconds, *, hold_seconds=PHOTO_SECONDS):
     return reel
 
 
+def ethiopian_photos(seed):
+    """Reviewed café, landmark, and landscape photography with source credits."""
+    folder = Path(__file__).with_name("assets") / "ethiopian"
+    records = json.loads((folder / "credits.json").read_text(encoding="utf-8"))
+    frames, thumbnail_frames, credits = [], [], []
+    # Open on coffee. Rotate the rest for different titles without changing the photo pool.
+    offset = seed % (len(records) - 1)
+    for name, credit, url, thumbnail in [records[0], *records[1 + offset:], *records[1:1 + offset]]:
+        with Image.open(folder / name) as source:
+            frame = (source.convert("RGB"), None, -1)
+        frames.append(frame)
+        credits.append((credit, url))
+        if thumbnail:
+            thumbnail_frames.append(frame)
+    return frames, thumbnail_frames, credits
+
+
 def still_presentation(title, seed, seconds, chapters, output, scratch, *, ethiopian=False, image_query="", purpose="General listening"):
     info = None if ethiopian or image_query else lookup(title)
     frames, credits, lead, lead_person = [], [], "", None
@@ -100,24 +118,21 @@ def still_presentation(title, seed, seconds, chapters, output, scratch, *, ethio
         if lead_seen and info["cast"]:
             lead = short_character(info["cast"][0]["character"])
             lead_person = 0
-    if len(frames) < 2:
-        queries = [image_query] if image_query else (
-            ["Ethiopian highlands landscape photograph -satellite -MODIS -Landsat",
-             "Addis Ababa city skyline photograph -satellite",
-             "Ethiopian coffee ceremony photograph"]
-            if ethiopian else [YEAR.sub("", title).strip(" ()[]")]
-        )
+    if ethiopian:
+        frames, thumbnail_frames, credits = ethiopian_photos(seed)
+    elif len(frames) < 2:
+        queries = [image_query] if image_query else [YEAR.sub("", title).strip(" ()[]")]
         frames, credits = commons_photos(queries)
         lead, lead_person = "", None
     if len(frames) < 2:
         raise RuntimeError("Fewer than two usable still photos were found. Enter a descriptive image search.")
     ethiopian_headlines = {
-        "Study": "ETHIO-JAZZ STUDY", "Work / Focus": "ETHIO-JAZZ FOCUS",
+        "Study": "ADDIS CAFÉ STUDY", "Work / Focus": "ADDIS CAFÉ FOCUS",
         "Walking": "ETHIO-JAZZ WALK", "Sleeping": "SLEEP TO TIZITA",
         "Running": "ETHIO-JAZZ RUN", "Workout": "ETHIO-JAZZ GROOVE",
     }
-    make_thumbnails(frames, title, lead, output, seed, lead_person=lead_person,
+    make_thumbnails(thumbnail_frames if ethiopian else frames, title, lead, output, seed, lead_person=lead_person,
                     first_headline=ethiopian_headlines.get(purpose, "ETHIO-JAZZ") if ethiopian else None)
-    reel = slideshow(frames, scratch, seconds)
+    reel = slideshow(frames, scratch, seconds, hold_seconds=21 if ethiopian else PHOTO_SECONDS)
     text = text_timeline(title, "", chapters, seconds, scratch / "text", (WIDTH, HEIGHT))
     return reel, text, credits

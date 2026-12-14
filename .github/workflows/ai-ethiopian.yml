@@ -20,15 +20,6 @@ on:
         type: choice
         options: ['30 seconds (GitHub CPU)', '5 minutes (GitHub CPU)', '60 minutes (GitHub CPU)', '70 minutes (GitHub CPU)']
         default: '5 minutes (GitHub CPU)'
-      image_query:
-        description: Optional real-photo search phrase
-        type: string
-        default: ''
-      visual_mode:
-        description: Use searched real stills or a movie reel for a supplied movie title
-        type: choice
-        options: [stills, footage]
-        default: stills
       recovery_run:
         description: Optional earlier hosted 60- or 70-minute run with available cue batches
         type: string
@@ -48,9 +39,8 @@ jobs:
       mood: ${{ inputs.mood }}
       purpose: ${{ inputs.purpose }}
       length: ${{ inputs.length }}
-      visual_mode: ${{ inputs.visual_mode }}
+      visual_mode: stills
       profile: ethiopian
-      image_query: ${{ inputs.image_query }}
       recovery_run: ${{ inputs.recovery_run }}
       remaster: ${{ inputs.remaster }}
     secrets: inherit
