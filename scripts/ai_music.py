@@ -248,7 +248,7 @@ def main():
         metadata = write_ffmetadata(scratch / "chapters.txt", title, chapter_list, seconds) if chapter_list else None
         if args.visual_mode == "text":
             reel, thumbnail_credit = text_presentation(
-                args.out, scratch, seconds, title, args.thumbnail_movie)
+                args.out, scratch, seconds, args.thumbnail_movie)
             backdrop, text, visual_credits = None, None, [thumbnail_credit]
         elif args.visual_mode == "stills":
             reel, text, visual_credits = still_presentation(
