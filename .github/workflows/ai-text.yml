@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       title:
-        description: Title for the house mix
+        description: Title for the house mix (vary it between uploads)
         type: string
         default: Deep Focus
       mood:
@@ -16,16 +16,21 @@ on:
         options: ['General listening', 'Study', 'Work / Focus', 'Walking', 'Sleeping', 'Running', 'Workout', 'Relaxation', 'Meditation', 'Reading', 'Gaming']
         default: 'Work / Focus'
       length:
-        description: Duration on GitHub-hosted CPUs
+        description: Start with a preview, then make the full mix
         type: choice
-        options: ['30 seconds (GitHub CPU)', '5 minutes (GitHub CPU)', '60 minutes (GitHub CPU)', '70 minutes (GitHub CPU)']
-        default: '5 minutes (GitHub CPU)'
+        options: ['30 seconds', '5 minutes', '60 minutes', '70 minutes']
+        default: '5 minutes'
+      runner:
+        description: Where the music is generated (the GPU option needs a registered self-hosted runner)
+        type: choice
+        options: ['GitHub CPU (free)', 'Self-hosted GPU']
+        default: 'GitHub CPU (free)'
       thumbnail_movie:
-        description: Movie title and year for real character stills in the thumbnails
+        description: Optional movie title and year for TMDB stills in the thumbnails (blank makes original artwork)
         type: string
-        default: 'Fight Club (1999)'
+        default: ''
       recovery_run:
-        description: Optional earlier hosted 60- or 70-minute run with available cue batches
+        description: Optional earlier CPU run whose unexpired cues should be reused
         type: string
         default: ''
       remaster:
@@ -43,6 +48,7 @@ jobs:
       mood: ${{ inputs.mood }}
       purpose: ${{ inputs.purpose }}
       length: ${{ inputs.length }}
+      runner: ${{ inputs.runner }}
       visual_mode: text
       profile: house
       thumbnail_movie: ${{ inputs.thumbnail_movie }}

@@ -1,4 +1,4 @@
-"""Audio signatures, rhythm checks, and post-encode loudness verification."""
+"""Audio signatures, rhythm and variety checks, and post-encode loudness verification."""
 import json
 import re
 import subprocess
@@ -6,10 +6,10 @@ import subprocess
 import numpy as np
 
 from soundtrack.common import FFMPEG
-
-PACE = {"Walking": (95, 115), "Running": (155, 175), "Workout": (125, 145)}
+from scripts.ai_plan import CALM, PACE
 LOUDNESS = {"Sleeping": -20, "Meditation": -18, "Reading": -16, "Relaxation": -16,
             "Study": -14, "Work / Focus": -14}
+TARGET_LUFS = -14  # YouTube's playback reference; anything louder is turned down and loses dynamics.
 PEAK_LIMIT = -1.0
 
 
@@ -72,6 +72,70 @@ def scan(samples, sr=6000, target_bpm=None, target_range=None):
     return {"bpm": round(3000 / lags[best], 1), "confidence": round(float(autocorrelation[best]), 3)}
 
 
+def _block_features(samples, sr=6000, block_seconds=2):
+    """Per-block chroma (harmony) and band energies (timbre), one row per two seconds."""
+    size = sr * block_seconds
+    blocks = len(samples) // size
+    if blocks < 6:
+        return None, None
+    chroma, bands = [], []
+    frequencies = np.fft.rfftfreq(2048, 1 / sr)
+    usable = (frequencies >= 55) & (frequencies <= 2000)
+    pitch = np.round(69 + 12 * np.log2(frequencies[usable] / 440)).astype(int) % 12
+    edges = (0, 9, 19, 38, 76, 152, 350, 1025)
+    for index in range(blocks):
+        block = samples[index * size:(index + 1) * size]
+        frames = np.lib.stride_tricks.sliding_window_view(block, 2048)[::1024]
+        power = (np.abs(np.fft.rfft(frames * np.hanning(2048), axis=1)) ** 2).mean(axis=0)
+        notes = np.bincount(pitch, weights=power[usable], minlength=12)
+        chroma.append(notes / max(float(np.linalg.norm(notes)), 1e-12))
+        bands.append(np.log10(np.maximum([power[a:b].sum() for a, b in zip(edges, edges[1:])], 1e-12)))
+    return np.array(chroma), np.array(bands)
+
+
+def variety(samples, purpose="General listening", sr=6000):
+    """How much a cue moves: harmonic change, repetition, and the longest unchanging stretch.
+
+    harmonic_change: share of two-second steps where the harmony clearly changes.
+    repetition: the largest share of blocks that are near-exact copies of the block a fixed
+    4–16 s later. Composed music repeats themes, but with changes; a stuck loop repeats
+    exactly, at one period, all the way through. stalled_seconds: the longest run where
+    neither harmony nor timbre moves. Sleep and meditation music is meant to be still, so
+    those purposes are reported but never flagged.
+    """
+    chroma, bands = _block_features(samples, sr)
+    if chroma is None:
+        return {"harmonic_change": None, "repetition": None, "stalled_seconds": 0, "loopy": False}
+    steps = (chroma[1:] * chroma[:-1]).sum(axis=1)
+    harmonic_change = float(np.mean(steps < 0.9))
+    timbre = bands - bands.mean(axis=0)
+    # Timbre in fixed units (1 = 10 dB) so near-silent bands cannot dominate through noise.
+    features = np.hstack([chroma * 3, timbre])
+    features /= np.maximum(np.linalg.norm(features, axis=1, keepdims=True), 1e-9)
+    count = len(features)
+    repetition = max((float(np.mean((features[lag:] * features[:-lag]).sum(axis=1) > 0.995))
+                      for lag in range(2, 9) if count - lag >= 4), default=0.0)
+    still = np.r_[False, (features[1:] * features[:-1]).sum(axis=1) > 0.995]
+    longest, run = 0, 0
+    for flag in still:
+        run = run + 1 if flag else 0
+        longest = max(longest, run)
+    stalled = 2 * (longest + 1) if longest else 0
+    loopy = purpose not in CALM and (repetition > 0.8 or stalled >= max(30, 0.4 * count * 2))
+    return {"harmonic_change": round(harmonic_change, 3), "repetition": round(repetition, 3),
+            "stalled_seconds": stalled, "loopy": bool(loopy)}
+
+
+def pulse_score(waves, bpm, purpose):
+    """Share of 12-second windows whose measured beat matches the requested tempo."""
+    if not bpm or not waves:
+        return 1.0
+    low, high = PACE.get(purpose) or (bpm - 5, bpm + 5)
+    return sum(w["confidence"] >= 0.18 and w["bpm"] is not None
+               and any(low <= w["bpm"] * factor <= high for factor in (0.5, 1, 2))
+               for w in waves) / len(waves)
+
+
 def check_cue(cue, purpose, house=False):
     samples = decoded_audio(cue)
     frames = samples[:len(samples) // 6000 * 6000].reshape(-1, 6000)
@@ -84,10 +148,10 @@ def check_cue(cue, purpose, house=False):
     windows = [scan(samples[start:start + 72000], target_bpm=120 if house and not tempo else None,
                     target_range=tempo)
                for start in range(0, len(samples) - 71999, 72000)]
-    return windows
+    return windows, variety(samples, purpose)
 
 
-def audit_mix(path, timeline, purpose, house, target, output, *, visual_seconds=None):
+def audit_mix(path, timeline, purpose, house, target, output, *, visual_seconds=None, cues=()):
     sample = decoded_audio(path)
     whole = sample[:len(sample) // 6000 * 6000].reshape(-1, 6000)
     levels = 20 * np.log10(np.maximum(np.sqrt(np.mean(whole**2, axis=1)), 1e-9))
@@ -102,7 +166,7 @@ def audit_mix(path, timeline, purpose, house, target, output, *, visual_seconds=
                           "minimum_dbfs": round(float(min(after)), 1)})
     quiet = np.flatnonzero(levels[2:-6] < -38)
     runs = np.split(quiet, np.flatnonzero(np.diff(quiet) != 1) + 1)
-    tempo = PACE.get(purpose) or ((115, 125) if house and purpose not in {"Sleeping", "Meditation"} else None)
+    tempo = PACE.get(purpose) or ((115, 128) if house and purpose not in CALM else None)
     windows = [scan(sample[start:start + 72000], target_range=tempo)
                for start in range(0, len(sample) - 71999, 72000)]
     supported = [row["bpm"] for row in windows if row["confidence"] >= 0.18]
@@ -126,6 +190,22 @@ def audit_mix(path, timeline, purpose, house, target, output, *, visual_seconds=
               "tempo_target_bpm": tempo, "windows_in_tempo_range": in_range,
               "windows_with_detectable_pulse": len(supported), "windows_analyzed": len(windows),
               "warnings": warnings}
+    if cues:
+        flagged = [cue["chapter"] for cue in cues if (cue.get("variety") or {}).get("loopy")]
+        changes = [cue["variety"]["harmonic_change"] for cue in cues
+                   if (cue.get("variety") or {}).get("harmonic_change") is not None]
+        report["hour"] = {
+            "keys": sorted({cue["key"] for cue in cues if cue.get("key")}),
+            "lead_instruments": sorted({cue["lead"] for cue in cues if cue.get("lead")}),
+            "tempo_range_bpm": [min(cue["bpm"] for cue in cues), max(cue["bpm"] for cue in cues)]
+            if all(cue.get("bpm") for cue in cues) else None,
+            "mean_harmonic_change": round(float(np.mean(changes)), 3) if changes else None,
+            "loopy_cues": flagged,
+        }
+        report["cues"] = cues
+        if flagged:
+            warnings.append(f"{len(flagged)} cue(s) sound loop-like: {', '.join(flagged)}.")
+        report["warnings"] = warnings
     if visual_seconds is not None:
         report["unique_reel_seconds"] = round(visual_seconds, 1)
     output.write_text(json.dumps(report, indent=2) + "\n")

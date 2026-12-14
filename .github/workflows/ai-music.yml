@@ -1,4 +1,8 @@
 name: Render original AI music
+# Jobs that install third-party code (yt-dlp helpers, ACE-Step, PyTorch) hold read-only
+# tokens and upload their result as a short-lived staging artifact. Only the final publish
+# job can write to the repository: it runs this repository's own history script, records
+# the new cues on the ai-cue-history branch, and then releases the finished artifact.
 on:
   workflow_dispatch:
     inputs:
@@ -7,30 +11,35 @@ on:
         type: string
         required: true
       mood:
-        description: Optional mood and instrumentation for the original music
+        description: Optional mood or instruments, in plain words (e.g. "rainy night, felt piano, cello")
         type: string
         default: ''
-      length:
-        description: Preview first, then render the full mix
-        type: choice
-        options: ['30 seconds (GitHub CPU)', '5 minutes (GitHub CPU)', '5', '60', '60 minutes (GitHub CPU)', '70 minutes (GitHub CPU)']
-        default: '5 minutes (GitHub CPU)'
       purpose:
         description: How listeners will use the music
         type: choice
         options: ['General listening', 'Study', 'Work / Focus', 'Walking', 'Sleeping', 'Running', 'Workout', 'Relaxation', 'Meditation', 'Reading', 'Gaming']
         default: 'General listening'
-      visual_mode:
-        description: Film-scene reel or slideshow from real still images
+      length:
+        description: Start with a preview, then make the full mix
         type: choice
-        options: [footage, stills]
-        default: footage
+        options: ['30 seconds', '5 minutes', '60 minutes', '70 minutes']
+        default: '5 minutes'
+      runner:
+        description: Where the music is generated (the GPU option needs a registered self-hosted runner)
+        type: choice
+        options: ['GitHub CPU (free)', 'Self-hosted GPU']
+        default: 'GitHub CPU (free)'
+      visual_mode:
+        description: Moving slideshow of real photos (stills) or a film-scene reel from YouTube (footage)
+        type: choice
+        options: [stills, footage]
+        default: stills
       image_query:
-        description: Optional real-photo search for stills
+        description: Optional photo search for stills (e.g. "Tokyo street at night")
         type: string
         default: ''
       recovery_run:
-        description: Optional earlier hosted hour run ID whose unexpired cues should be reused
+        description: Optional earlier CPU run whose unexpired cues should be reused
         type: string
         default: ''
       remaster:
@@ -47,7 +56,10 @@ on:
         default: ''
       length:
         type: string
-        default: '5 minutes (GitHub CPU)'
+        default: '5 minutes'
+      runner:
+        type: string
+        default: 'GitHub CPU (free)'
       purpose:
         type: string
         default: 'General listening'
@@ -59,7 +71,7 @@ on:
         default: general
       thumbnail_movie:
         type: string
-        default: 'Fight Club (1999)'
+        default: ''
       image_query:
         type: string
         default: ''
@@ -70,77 +82,29 @@ on:
         type: boolean
         default: false
 permissions:
-  contents: write
+  contents: read
 jobs:
-  cpu-preview:
-    if: inputs.length == '30 seconds (GitHub CPU)'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Load published cue fingerprints
-        uses: actions/checkout@v4
-        with:
-          ref: ai-cue-history
-          path: .cue-history
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: ./.github/actions/ai-film-tools
-        with:
-          visual_mode: ${{ inputs.visual_mode || 'footage' }}
-          youtube_cookies: ${{ secrets.YOUTUBE_COOKIES }}
-          youtube_proxy: ${{ secrets.YOUTUBE_PROXY }}
-      - name: Start local CPU music generator
-        run: bash scripts/setup-ace-cpu.sh
-      - name: Generate and render a 30-second test
-        env:
-          VIDEO_TITLE: ${{ inputs.title }}
-          MUSIC_MOOD: ${{ inputs.mood }}
-          MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
-          VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
-          MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
-          IMAGE_QUERY: ${{ inputs.image_query }}
-          THUMBNAIL_MOVIE: ${{ inputs.thumbnail_movie || 'Fight Club (1999)' }}
-          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
-        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --thumbnail-movie="$THUMBNAIL_MOVIE" --cpu-preview --history .cue-history --out ai-preview
-      - name: Show ACE-Step diagnostics
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/ace-step.log" ]; then
-            tail -120 "$RUNNER_TEMP/ace-step.log"
-          fi
-      - name: Reserve cue fingerprints before publishing
-        run: python -m scripts.ai_history .cue-history "$GITHUB_RUN_ID"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: original-ai-music-cpu-preview
-          path: ai-preview/
-          if-no-files-found: error
-          retention-days: 7
-      - name: Remove temporary YouTube cookies
-        if: always()
-        run: rm -f "$RUNNER_TEMP/youtube-cookies.txt"
-  cpu-plan:
-    if: inputs.length == '60 minutes (GitHub CPU)' || inputs.length == '70 minutes (GitHub CPU)' || inputs.length == '5 minutes (GitHub CPU)'
+  plan:
     runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: read
     timeout-minutes: 20
     outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      minutes: ${{ steps.plan.outputs.minutes }}
+      artifact: ${{ steps.plan.outputs.artifact }}
       missing: ${{ steps.plan.outputs.missing }}
       recovered: ${{ steps.plan.outputs.recovered }}
-      minutes: ${{ steps.plan.outputs.minutes }}
     steps:
-      - name: Preserve available cues and plan missing jobs
+      - name: Choose the jobs and preserve any recovered cues
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          LENGTH: ${{ inputs.length }}
+          RUNNER_CHOICE: ${{ inputs.runner }}
+          GPU_READY: ${{ vars.ACESTEP_GPU_RUNNER }}
           RECOVERY_RUN: ${{ inputs.recovery_run }}
-          PLAYLIST_LENGTH: ${{ inputs.length }}
           REMASTER: ${{ inputs.remaster }}
           REPOSITORY: ${{ github.repository }}
           VIDEO_TITLE: ${{ inputs.title }}
@@ -148,23 +112,35 @@ jobs:
           MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
           MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
         run: |
-          mkdir recovered
-          saved='[]'
-          count=16
-          minutes=60
-          if [[ "$PLAYLIST_LENGTH" == "5 minutes (GitHub CPU)" ]]; then
-            count=3
-            minutes=5
-            if [[ -n "$RECOVERY_RUN" || "$REMASTER" == true ]]; then
-              echo "::error::Recovery and remaster are available for the hosted hour option."
+          case "$LENGTH" in
+            "30 seconds"*) minutes=0; count=1 ;;
+            "5 minutes"*|5) minutes=5; count=3 ;;
+            "60 minutes"*|60) minutes=60; count=16 ;;
+            "70 minutes"*|70) minutes=70; count=19 ;;
+            *) echo "::error::Unknown length '$LENGTH'."; exit 1 ;;
+          esac
+          mode=batches
+          if [[ "$RUNNER_CHOICE" == *GPU* || "$LENGTH" == 5 || "$LENGTH" == 60 ]]; then
+            if [[ "$GPU_READY" != true ]]; then
+              echo "::error::No GPU runner is set up. Register a self-hosted runner with the label ace-step (see AI-MUSIC.md), then set the repository variable ACESTEP_GPU_RUNNER to true. Or choose 'GitHub CPU (free)'."
               exit 1
             fi
+            mode=gpu
+          elif [[ "$minutes" == 0 ]]; then
+            mode=preview
           fi
-          if [[ "$PLAYLIST_LENGTH" == "70 minutes (GitHub CPU)" ]]; then
-            count=19
-            minutes=70
+          artifact=$(case "$mode" in gpu) echo original-ai-music ;; preview) echo original-ai-music-preview ;; *) echo original-ai-music-playlist ;; esac)
+          if [[ "$mode" != batches && ( -n "$RECOVERY_RUN" || "$REMASTER" == true ) ]]; then
+            echo "::error::Recovery and remaster work with the 5-, 60- and 70-minute GitHub CPU runs."
+            exit 1
           fi
-          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
+          {
+            echo "mode=$mode"
+            echo "minutes=$minutes"
+            echo "artifact=$artifact"
+          } >> "$GITHUB_OUTPUT"
+          mkdir recovered
+          saved='[]'
           if [[ -n "$RECOVERY_RUN" ]]; then
             if [[ ! "$RECOVERY_RUN" =~ ^[0-9]+$ ]]; then
               echo "::error::Enter a numeric recovery run ID."
@@ -189,12 +165,13 @@ jobs:
             fi
           fi
           missing=$(jq -cn --argjson saved "$saved" --argjson count "$count" '[range($count)] - $saved')
+          if [[ "$mode" != batches ]]; then missing='[]'; fi
           if [[ "$REMASTER" == true && "$missing" != '[]' ]]; then
             echo "::error::A remaster requires all $count previously generated cues."
             exit 1
           fi
           if [[ "$REMASTER" != true ]]; then
-            python - "$minutes" <<'PYTHON'
+            python3 - "$minutes" <<'PYTHON'
           import json
           import os
           import sys
@@ -212,7 +189,7 @@ jobs:
                                    "Use the original inputs, or start a fresh generation.")
           PYTHON
           fi
-          echo "Preserved cue indexes: $saved. Missing cue indexes: $missing."
+          echo "Mode: $mode. Preserved cue indexes: $saved. Missing cue indexes: $missing."
           echo "missing=$missing" >> "$GITHUB_OUTPUT"
           echo "recovered=$(jq -r length <<<"$saved")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
@@ -224,32 +201,90 @@ jobs:
           compression-level: 0
           overwrite: true
           retention-days: 7
-  cpu-cues:
-    needs: cpu-plan
-    if: needs.cpu-plan.outputs.missing != '[]'
+
+  preview:
+    needs: plan
+    if: needs.plan.outputs.mode == 'preview'
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    timeout-minutes: 275
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        cue: ${{ fromJSON(needs.cpu-plan.outputs.missing) }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Load published cue fingerprints
-        uses: actions/checkout@v4
+      - uses: ./.github/actions/cue-history
         with:
-          ref: ai-cue-history
-          path: .cue-history
-          persist-credentials: false
+          token: ${{ github.token }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install video tools
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-ace-step-${{ hashFiles('scripts/setup-ace-cpu.sh', 'requirements.txt') }}
+      - uses: ./.github/actions/ai-film-tools
+        with:
+          visual_mode: ${{ inputs.visual_mode || 'stills' }}
+          youtube_cookies: ${{ secrets.YOUTUBE_COOKIES }}
+          youtube_proxy: ${{ secrets.YOUTUBE_PROXY }}
+      - name: Start local CPU music generator
+        run: bash scripts/setup-ace-cpu.sh
+      - name: Generate and render a 30-second preview
+        env:
+          VIDEO_TITLE: ${{ inputs.title }}
+          MUSIC_MOOD: ${{ inputs.mood }}
+          MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
+          VISUAL_MODE: ${{ inputs.visual_mode || 'stills' }}
+          MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
+          IMAGE_QUERY: ${{ inputs.image_query }}
+          THUMBNAIL_MOVIE: ${{ inputs.thumbnail_movie }}
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+        run: >-
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE"
+          --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY"
+          --thumbnail-movie="$THUMBNAIL_MOVIE" --preview --deadline-minutes 30
+          --history .cue-history --record staging/record.json --out staging/output
+      - name: Show ACE-Step diagnostics
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/ace-step.log" ]; then
+            tail -120 "$RUNNER_TEMP/ace-step.log"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-staging
+          path: staging/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove temporary YouTube cookies
+        if: always()
+        run: rm -f "$RUNNER_TEMP/youtube-cookies.txt"
+
+  cues:
+    needs: plan
+    if: needs.plan.outputs.mode == 'batches' && needs.plan.outputs.missing != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 275
+    strategy:
+      fail-fast: false
+      # Public repositories can run 20 standard jobs at once, so an hour is one wave.
+      max-parallel: 20
+      matrix:
+        cue: ${{ fromJSON(needs.plan.outputs.missing) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cue-history
+        with:
+          token: ${{ github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-ace-step-${{ hashFiles('scripts/setup-ace-cpu.sh', 'requirements.txt') }}
+      - name: Install audio tools
         run: |
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             sudo apt-get update
@@ -257,20 +292,20 @@ jobs:
           fi
           python -m pip install 'numpy>=1.26,<3' 'Pillow>=10,<13'
       - name: Start local CPU music generator
-        env:
-          ACESTEP_GENERATION_TIMEOUT: "7200"
         run: bash scripts/setup-ace-cpu.sh
       - name: Generate original cue
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
           MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
-          VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
           MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
-          IMAGE_QUERY: ${{ inputs.image_query }}
           CUE_INDEX: ${{ matrix.cue }}
-          MUSIC_MINUTES: ${{ needs.cpu-plan.outputs.minutes }}
-        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --minutes="$MUSIC_MINUTES" --cue-index="$CUE_INDEX" --history .cue-history --out cue
+          MUSIC_MINUTES: ${{ needs.plan.outputs.minutes }}
+          PLAN_SEED: ${{ inputs.recovery_run || github.run_id }}
+        run: >-
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE"
+          --profile="$MUSIC_PROFILE" --minutes="$MUSIC_MINUTES" --cue-index="$CUE_INDEX"
+          --plan-seed="$PLAN_SEED" --deadline-minutes 220 --history .cue-history --out cue
       - name: Show ACE-Step diagnostics
         if: always()
         run: |
@@ -285,89 +320,87 @@ jobs:
           compression-level: 0
           overwrite: true
           retention-days: 3
-  cpu-playlist:
+
+  assemble:
+    needs: [plan, cues]
     if: |
-      !cancelled() && needs.cpu-plan.result == 'success' &&
-      (needs.cpu-cues.result == 'success' || needs.cpu-plan.outputs.missing == '[]')
-    needs: [cpu-plan, cpu-cues]
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.mode == 'batches' &&
+      (needs.cues.result == 'success' || needs.plan.outputs.missing == '[]')
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Load published cue fingerprints
-        uses: actions/checkout@v4
+      - uses: ./.github/actions/cue-history
         with:
-          ref: ai-cue-history
-          path: .cue-history
+          token: ${{ github.token }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: ./.github/actions/ai-film-tools
         with:
-          visual_mode: ${{ inputs.visual_mode || 'footage' }}
+          visual_mode: ${{ inputs.visual_mode || 'stills' }}
           youtube_cookies: ${{ secrets.YOUTUBE_COOKIES }}
           youtube_proxy: ${{ secrets.YOUTUBE_PROXY }}
       - uses: actions/download-artifact@v4
-        if: needs.cpu-plan.outputs.recovered != '0'
+        if: needs.plan.outputs.recovered != '0'
         with:
           name: ai-recovered-cues
           path: batches/
       - uses: actions/download-artifact@v4
-        if: needs.cpu-plan.outputs.missing != '[]'
+        if: needs.plan.outputs.missing != '[]'
         with:
           pattern: ai-cue-*
           path: batches/
-      - name: Verify cues and render the hour
+      - name: Verify cues and render the mix
         env:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
           MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
-          VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
+          VISUAL_MODE: ${{ inputs.visual_mode || 'stills' }}
           MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
           IMAGE_QUERY: ${{ inputs.image_query }}
-          THUMBNAIL_MOVIE: ${{ inputs.thumbnail_movie || 'Fight Club (1999)' }}
+          THUMBNAIL_MOVIE: ${{ inputs.thumbnail_movie }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
-          MUSIC_MINUTES: ${{ needs.cpu-plan.outputs.minutes }}
+          MUSIC_MINUTES: ${{ needs.plan.outputs.minutes }}
           REMASTER: ${{ inputs.remaster }}
         run: |
           extra=()
           if [[ "$REMASTER" == true ]]; then extra+=(--remaster); fi
-          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --minutes="$MUSIC_MINUTES" --thumbnail-movie="$THUMBNAIL_MOVIE" --assemble batches/ --history .cue-history --out ai-playlist "${extra[@]}"
-      - name: Reserve cue fingerprints before publishing
-        if: inputs.remaster == false
-        run: python -m scripts.ai_history .cue-history "$GITHUB_RUN_ID"
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" \
+            --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" \
+            --minutes="$MUSIC_MINUTES" --thumbnail-movie="$THUMBNAIL_MOVIE" --assemble batches/ \
+            --history .cue-history --record staging/record.json --out staging/output "${extra[@]}"
       - uses: actions/upload-artifact@v4
         with:
-          name: original-ai-music-cpu-playlist
-          path: ai-playlist/
+          name: ai-staging
+          path: staging/
           if-no-files-found: error
           compression-level: 0
-          overwrite: true
-          retention-days: 7
+          retention-days: 1
       - name: Remove temporary YouTube cookies
         if: always()
         run: rm -f "$RUNNER_TEMP/youtube-cookies.txt"
-  render:
-    if: inputs.length == '5' || inputs.length == '60'
+
+  gpu:
+    needs: plan
+    if: needs.plan.outputs.mode == 'gpu'
     runs-on: [self-hosted, linux, ace-step]
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Load published cue fingerprints
-        uses: actions/checkout@v4
+      - uses: ./.github/actions/cue-history
         with:
-          ref: ai-cue-history
-          path: .cue-history
+          token: ${{ github.token }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: ./.github/actions/ai-film-tools
         with:
-          visual_mode: ${{ inputs.visual_mode || 'footage' }}
+          visual_mode: ${{ inputs.visual_mode || 'stills' }}
           youtube_cookies: ${{ secrets.YOUTUBE_COOKIES }}
           youtube_proxy: ${{ secrets.YOUTUBE_PROXY }}
       - name: Generate music and render
@@ -375,27 +408,93 @@ jobs:
           VIDEO_TITLE: ${{ inputs.title }}
           MUSIC_MOOD: ${{ inputs.mood }}
           MUSIC_PURPOSE: ${{ inputs.purpose || 'General listening' }}
-          VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
+          VISUAL_MODE: ${{ inputs.visual_mode || 'stills' }}
           MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
           IMAGE_QUERY: ${{ inputs.image_query }}
-          THUMBNAIL_MOVIE: ${{ inputs.thumbnail_movie || 'Fight Club (1999)' }}
+          THUMBNAIL_MOVIE: ${{ inputs.thumbnail_movie }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
-          MUSIC_MINUTES: ${{ inputs.length }}
+          MUSIC_MINUTES: ${{ needs.plan.outputs.minutes }}
           ACESTEP_API_KEY: ${{ secrets.ACESTEP_API_KEY }}
+          # Ask ACE-Step's planning model to lay out each cue's structure (GPU servers load it).
+          ACESTEP_THINKING: ${{ vars.ACESTEP_THINKING || 'true' }}
         run: |
-          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --thumbnail-movie="$THUMBNAIL_MOVIE" --minutes="$MUSIC_MINUTES" --history .cue-history --out "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-      - name: Reserve cue fingerprints before publishing
-        run: python -m scripts.ai_history .cue-history "$GITHUB_RUN_ID"
+          staging="$RUNNER_TEMP/ai-staging-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          length=(--minutes="$MUSIC_MINUTES")
+          if [[ "$MUSIC_MINUTES" == 0 ]]; then length=(--preview); fi
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" \
+            --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" \
+            --thumbnail-movie="$THUMBNAIL_MOVIE" "${length[@]}" --history .cue-history \
+            --record "$staging/record.json" --out "$staging/output"
       - uses: actions/upload-artifact@v4
         with:
-          name: original-ai-music
-          path: ${{ runner.temp }}/ai-music-${{ github.run_id }}-${{ github.run_attempt }}/
+          name: ai-staging
+          path: ${{ runner.temp }}/ai-staging-${{ github.run_id }}-${{ github.run_attempt }}/
           if-no-files-found: error
           compression-level: 0
+          retention-days: 1
+      - name: Remove temporary files
+        if: always()
+        run: |
+          rm -rf -- "$RUNNER_TEMP/ai-staging-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          rm -f "$RUNNER_TEMP/youtube-cookies.txt"
+
+  publish:
+    needs: [plan, preview, assemble, gpu]
+    if: |
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.preview.result == 'success' || needs.assemble.result == 'success' || needs.gpu.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the history script's only dependency
+        run: python -m pip install "--only-binary=:all:" 'numpy==2.2.6'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ai-staging
+          path: staging/
+      - name: Create the cue history branch on first use
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if gh api "repos/$REPOSITORY/branches/ai-cue-history" --silent 2>/dev/null; then exit 0; fi
+          start="$RUNNER_TEMP/cue-history-start"
+          git init -q -b ai-cue-history "$start"
+          printf '# AI cue history\n\nFingerprints of every published AI cue. Written by the publish job; do not edit.\n' > "$start/README.md"
+          git -C "$start" add README.md
+          git -C "$start" -c user.name=github-actions \
+            -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Start the AI cue history"
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C "$start" -c http.extraheader="$header" push -q \
+            "$GITHUB_SERVER_URL/$REPOSITORY.git" HEAD:refs/heads/ai-cue-history ||
+            gh api "repos/$REPOSITORY/branches/ai-cue-history" --silent  # Another run created it first.
+      - uses: actions/checkout@v4
+        with:
+          ref: ai-cue-history
+          path: .cue-history
+      - name: Record the cues before publishing
+        if: inputs.remaster != true
+        run: |
+          record=".cue-history/run-$GITHUB_RUN_ID.json"
+          if [[ -f "$record" ]] && cmp -s staging/record.json "$record"; then
+            echo "This run's cues are already recorded (re-run of the publish job)."
+          else
+            cp staging/record.json "$record"
+            python -m scripts.ai_history .cue-history "$GITHUB_RUN_ID"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.artifact }}
+          path: staging/output/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
           retention-days: 7
-      - name: Remove temporary export
-        if: always()
-        run: rm -rf -- "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-      - name: Remove temporary YouTube cookies
-        if: always()
-        run: rm -f "$RUNNER_TEMP/youtube-cookies.txt"

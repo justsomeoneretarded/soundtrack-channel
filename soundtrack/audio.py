@@ -217,15 +217,21 @@ def loudness_gain(measured, max_limiting=3.0, *, target=LOUDNESS["I"]):
     return round(min(wanted, LOUDNESS["TP"] - measured["input_tp"] + max_limiting), 2)
 
 
-def loudness_filter(measured, *, target=LOUDNESS["I"], max_limiting=3.0):
-    """A constant gain plus a safety limiter. Unlike dynamic loudnorm, it keeps the score's dynamics."""
+def loudness_filter(measured, *, target=LOUDNESS["I"], max_limiting=3.0, true_peak=False):
+    """A constant gain plus a safety limiter. Unlike dynamic loudnorm, it keeps the score's dynamics.
+
+    With true_peak, the limiter runs at four times the sample rate so it also catches the
+    peaks between samples that AAC encoding turns into clipping, and the ceiling leaves
+    room for the encoder.
+    """
     if not measured:
         return "anull"
     gain = loudness_gain(measured, max_limiting, target=target)
     chain = f"volume={gain}dB"
     if measured["input_tp"] + gain > LOUDNESS["TP"] - 0.5:
-        ceiling = 10 ** ((LOUDNESS["TP"] - 0.5) / 20)
-        chain += f",alimiter=limit={ceiling:.4f}:attack=5:release=80:level=false"
+        ceiling = 10 ** ((LOUDNESS["TP"] - (1.0 if true_peak else 0.5)) / 20)
+        limiter = f"alimiter=limit={ceiling:.4f}:attack=5:release=80:level=false"
+        chain += f",aresample={RATE * 4},{limiter},aresample={RATE}" if true_peak else f",{limiter}"
     return chain
 
 

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Install ACE-Step 1.5 (CPU build) on a GitHub-hosted runner and start its API on port 8001.
+# Python packages come from the pip cache when the workflow restores it. The model weights
+# (about 10 GB) are larger than GitHub's cache allows, so they download on each run.
 set -euo pipefail
 
 root="$RUNNER_TEMP/ace-step-cpu"
@@ -13,6 +16,8 @@ sed -i 's/+cu128//g' "$root/pyproject.toml"
 python -m pip install "$root/acestep/third_parts/nano-vllm" "$root"
 
 cd "$root"
+# The planning language model needs a GPU; on CPU the server runs the music model alone,
+# and every request supplies its own tempo, key, time signature and section outline.
 export ACESTEP_DEVICE=cpu ACESTEP_INIT_LLM=false ACESTEP_USE_FLASH_ATTENTION=false
 export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
 nohup python -m acestep.api_server --host 127.0.0.1 --port 8001 >"$RUNNER_TEMP/ace-step.log" 2>&1 </dev/null &

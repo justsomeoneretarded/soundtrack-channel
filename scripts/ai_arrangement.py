@@ -89,8 +89,15 @@ def rhythmic_overlap(previous, current):
     return length * frame
 
 
-def order_passages(sources, passages, purpose="General listening", rhythmic=False):
+def order_passages(sources, passages, purpose="General listening", rhythmic=False, planned=None):
+    """Order the cues and trim long silences. Returns (passages, usable frames).
+
+    planned: a fixed cue order (the cue plan already follows an energy arc and a key path);
+    without one, cues are ordered by measured intensity and how well they join.
+    """
     groups = [[p for p in passages if p.source == index] for index in range(len(sources))]
+    if planned is not None:
+        return _trimmed(sources, groups, list(planned))
     profiles = [profile(audio[group[0].start:group[-1].end]) for audio, group in zip(sources, groups)]
     ranked = sorted(range(len(sources)), key=lambda i: profiles[i][0])
     ranks = {index: rank / max(1, len(ranked) - 1) for rank, index in enumerate(ranked)}
@@ -119,6 +126,10 @@ def order_passages(sources, passages, purpose="General listening", rhythmic=Fals
         ranked.remove(chosen)
     if closing is not None:
         order.append(closing)
+    return _trimmed(sources, groups, order)
+
+
+def _trimmed(sources, groups, order):
     edited = [p for index in order for p in remove_long_gaps(sources[index], groups[index])]
     available = sum(p.end - p.start for p in edited)
     for before, after in zip(edited, edited[1:]):
