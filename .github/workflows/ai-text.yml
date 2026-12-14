@@ -20,6 +20,10 @@ on:
         type: choice
         options: ['30 seconds (GitHub CPU)', '5 minutes (GitHub CPU)', '60 minutes (GitHub CPU)', '70 minutes (GitHub CPU)']
         default: '5 minutes (GitHub CPU)'
+      thumbnail_movie:
+        description: Movie title and year for real character stills in the thumbnails
+        type: string
+        default: 'Fight Club (1999)'
       recovery_run:
         description: Optional earlier hosted 60- or 70-minute run with available cue batches
         type: string
@@ -41,5 +45,7 @@ jobs:
       length: ${{ inputs.length }}
       visual_mode: text
       profile: house
+      thumbnail_movie: ${{ inputs.thumbnail_movie }}
       recovery_run: ${{ inputs.recovery_run }}
       remaster: ${{ inputs.remaster }}
+    secrets: inherit

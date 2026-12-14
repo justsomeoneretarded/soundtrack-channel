@@ -148,6 +148,7 @@ def main():
     parser.add_argument("--purpose", choices=PURPOSES, default="General listening")
     parser.add_argument("--visual-mode", choices=("footage", "stills", "text"), default="footage")
     parser.add_argument("--profile", choices=("general", "ethiopian", "house"), default="general")
+    parser.add_argument("--thumbnail-movie", default="Fight Club (1999)")
     parser.add_argument("--image-query", default="", help="Real photo search for still-image mode")
     parser.add_argument("--minutes", type=int, choices=(5, 60, 70))
     parser.add_argument("--cpu-preview", action="store_true", help="Generate one short cue on a CPU runner")
@@ -246,8 +247,9 @@ def main():
         ]
         metadata = write_ffmetadata(scratch / "chapters.txt", title, chapter_list, seconds) if chapter_list else None
         if args.visual_mode == "text":
-            reel = text_presentation(args.out, scratch, seconds, title)
-            backdrop, text, visual_credits = None, None, []
+            reel, thumbnail_credit = text_presentation(
+                args.out, scratch, seconds, title, args.thumbnail_movie)
+            backdrop, text, visual_credits = None, None, [thumbnail_credit]
         elif args.visual_mode == "stills":
             reel, text, visual_credits = still_presentation(
                 title, seed, seconds, chapter_list, args.out, scratch,
@@ -278,6 +280,7 @@ def main():
     chapter_text = "".join(
         f"{int(start) // 60}:{int(start) % 60:02} {label}\n" for start, label in chapter_list
     ) if len(chapter_list) >= 3 else ""
+    source_heading = "Thumbnail source" if args.visual_mode == "text" else "Visual sources"
     visual_text = "\n".join(f"{name} — {url}" if url else name for name, url in visual_credits)
     imagery = {"stills": "a slideshow of still photographs", "footage": "film footage",
                "text": "motivational typography"}[args.visual_mode]
@@ -291,7 +294,7 @@ def main():
         f"For {args.purpose.lower()}. {mood}.\n\n"
         f"Music generated with ACE-Step. Independent edit featuring {imagery}.\n\n"
         + (f"Chapters\n{chapter_text}\n" if chapter_text else "")
-        + (f"Visual sources\n{visual_text}\n\n" if visual_text else "")
+        + (f"{source_heading}\n{visual_text}\n\n" if visual_text else "")
         + tags + "\n",
         encoding="utf-8")
 

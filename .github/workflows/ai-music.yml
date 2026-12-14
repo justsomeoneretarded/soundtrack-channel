@@ -57,6 +57,9 @@ on:
       profile:
         type: string
         default: general
+      thumbnail_movie:
+        type: string
+        default: 'Fight Club (1999)'
       image_query:
         type: string
         default: ''
@@ -100,8 +103,9 @@ jobs:
           VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
           MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
           IMAGE_QUERY: ${{ inputs.image_query }}
+          THUMBNAIL_MOVIE: ${{ inputs.thumbnail_movie || 'Fight Club (1999)' }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
-        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --cpu-preview --history .cue-history --out ai-preview
+        run: python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --thumbnail-movie="$THUMBNAIL_MOVIE" --cpu-preview --history .cue-history --out ai-preview
       - name: Show ACE-Step diagnostics
         if: always()
         run: |
@@ -303,13 +307,14 @@ jobs:
           VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
           MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
           IMAGE_QUERY: ${{ inputs.image_query }}
+          THUMBNAIL_MOVIE: ${{ inputs.thumbnail_movie || 'Fight Club (1999)' }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           MUSIC_MINUTES: ${{ needs.cpu-plan.outputs.minutes }}
           REMASTER: ${{ inputs.remaster }}
         run: |
           extra=()
           if [[ "$REMASTER" == true ]]; then extra+=(--remaster); fi
-          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --minutes="$MUSIC_MINUTES" --assemble batches/ --history .cue-history --out ai-playlist "${extra[@]}"
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --minutes="$MUSIC_MINUTES" --thumbnail-movie="$THUMBNAIL_MOVIE" --assemble batches/ --history .cue-history --out ai-playlist "${extra[@]}"
       - name: Reserve cue fingerprints before publishing
         if: inputs.remaster == false
         run: |
@@ -356,11 +361,12 @@ jobs:
           VISUAL_MODE: ${{ inputs.visual_mode || 'footage' }}
           MUSIC_PROFILE: ${{ inputs.profile || 'general' }}
           IMAGE_QUERY: ${{ inputs.image_query }}
+          THUMBNAIL_MOVIE: ${{ inputs.thumbnail_movie || 'Fight Club (1999)' }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           MUSIC_MINUTES: ${{ inputs.length }}
           ACESTEP_API_KEY: ${{ secrets.ACESTEP_API_KEY }}
         run: |
-          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --minutes="$MUSIC_MINUTES" --history .cue-history --out "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python -m scripts.ai_music --title="$VIDEO_TITLE" --mood="$MUSIC_MOOD" --purpose="$MUSIC_PURPOSE" --visual-mode="$VISUAL_MODE" --profile="$MUSIC_PROFILE" --image-query="$IMAGE_QUERY" --thumbnail-movie="$THUMBNAIL_MOVIE" --minutes="$MUSIC_MINUTES" --history .cue-history --out "$RUNNER_TEMP/ai-music-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       - name: Reserve cue fingerprints before publishing
         run: |
           git -C .cue-history add -- '*.json'

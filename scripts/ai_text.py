@@ -1,12 +1,10 @@
 """Motivational typography for house mixes."""
-from pathlib import Path
-
 from PIL import Image, ImageDraw, ImageOps
 
 from soundtrack.common import HEIGHT, WIDTH, font
+from soundtrack.thumbnails import frame_to_canvas, tmdb_frames
+from soundtrack.tmdb import lookup
 from scripts.ai_stills import slideshow
-
-THUMBNAIL_ART = Path(__file__).with_name("assets") / "house-focus.jpg"
 
 HEADLINES = (
     "deep focus.", "lock in.", "deep work.", "build momentum.", "stay ready.",
@@ -41,13 +39,14 @@ def text_card(message, title=""):
     return image
 
 
-def make_thumbnails(output):
-    with Image.open(THUMBNAIL_ART) as source:
-        base = ImageOps.fit(source.convert("RGB"), (WIDTH, HEIGHT), centering=(0.5, 0.0))
+def make_thumbnails(output, frames):
     band_top = round(HEIGHT * 0.80)
-    ImageDraw.Draw(base).rectangle((0, band_top, WIDTH, HEIGHT), fill="white")
     for index, message in enumerate(HEADLINES):
-        image = base.copy()
+        photo, face_box, _ = frames[index % len(frames)]
+        crop, _ = frame_to_canvas(photo, face_box, "centre")
+        still = ImageOps.fit(ImageOps.grayscale(crop), (WIDTH, band_top), centering=(0.5, 0.26))
+        image = Image.new("RGB", (WIDTH, HEIGHT), "white")
+        image.paste(still.convert("RGB"), (0, 0))
         for size in range(75, 31, -2):
             face = font("DejaVuSans-Bold.ttf", size)
             if face.getlength(message) <= WIDTH * 0.84:
@@ -58,7 +57,17 @@ def make_thumbnails(output):
         image.save(output / name, quality=94)
 
 
-def text_presentation(output, scratch, seconds, title):
-    make_thumbnails(output)
+def text_presentation(output, scratch, seconds, title, thumbnail_movie):
+    info = lookup(thumbnail_movie)
+    if not info or not info["backdrops"]:
+        raise RuntimeError(f"No official stills found for {thumbnail_movie!r}. Check TMDB_READ_TOKEN and the title/year.")
+    stills, _ = tmdb_frames(info, scratch / "thumbnail-stills")
+    faces = [frame for frame in stills if frame[1] is not None]
+    if not faces:
+        raise RuntimeError(f"No usable face was detected in the official stills for {thumbnail_movie!r}.")
+    make_thumbnails(output, faces)
     cards = [(text_card(message, title=title), None, -1) for message in MESSAGES]
-    return slideshow(cards, scratch, seconds, hold_seconds=8)
+    reel = slideshow(cards, scratch, seconds, hold_seconds=8)
+    source = (f"{info['title']} — TMDB movie stills",
+              f"https://www.themoviedb.org/{info['kind']}/{info['id']}/images/backdrops")
+    return reel, source

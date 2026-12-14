@@ -55,6 +55,6 @@ All three AI workflows offer a **Purpose** dropdown. Study, Work / Focus, Walkin
 - The **stills** setting in **Render original AI music** keeps the soundtrack-style thumbnail layout and searches TMDB for official stills when available. A custom photo query searches Wikimedia Commons instead. The slideshow uses photos, and its upload description credits the sources.
 - **Render Ethiopian-inspired AI music** starts with a tizita-inspired Ethio-jazz brief and Ethiopian photography. It uses the same thumbnail typography with a real photo and a purpose-specific headline such as **ETHIO-JAZZ STUDY**. You can enter a specific photo query or select footage for a movie title.
 
-- **Render house music with motivational text** uses original instrumental house and text cards on a plain background. It generates ten different thumbnail headlines and does not fetch photos or footage.
+- **Render house music with motivational text** uses original instrumental house and text cards on a plain background. It generates ten short focus headlines over real character stills from the selected **thumbnail_movie**. The stills are sourced through TMDB and appear only in thumbnails. The video itself contains text on a plain background.
 
 The still-photo mode does not extract frames from video. Wikimedia Commons photos are filtered for reusable licenses and credited in the export. The playlist cue history is shared by all three workflows.
