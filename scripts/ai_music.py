@@ -21,15 +21,15 @@ from urllib.request import build_opener, ProxyHandler, Request
 from soundtrack.audio import fit_loudness, loudest_window, prepare, write_mix
 from soundtrack.common import FFMPEG, RATE
 from soundtrack.metadata import chapters as album_chapters, write_ffmetadata
-from soundtrack.video import render_short, render_video
+from soundtrack.video import STEREO, render_short, render_video
 from soundtrack.visuals import short_overlay
 
 from scripts.ai_arrangement import order_passages, rhythmic_overlap
 from scripts.ai_copy import length_words, write_copy
 from scripts.ai_plan import CALM, PACE, as_record, plan_cues, preview_plan
 from scripts.ai_presets import PURPOSES
-from scripts.ai_quality import (LOUDNESS, TARGET_LUFS, audit_mix, check_cue, protect_peaks, pulse_score,
-                                same_cue, signature)
+from scripts.ai_quality import (LOUDNESS, TARGET_LUFS, audit_mix, check_cue, encoded_overshoot, protect_peaks,
+                                pulse_score, same_cue, signature)
 
 # minutes -> (cues, seconds per cue, video seconds). 0 is the short preview. Cues are made
 # about 10% longer than their share: ACE-Step ends cues with quiet fades and gaps that the
@@ -161,6 +161,18 @@ def generate_unique(client, plan, duration, cue, known, purpose, *, rhythmic=Fal
     best[2].replace(cue)
     known.append(best[1])
     return best[1]
+
+
+def reencode_audio(video, mix, audio_filter, seconds, fade):
+    """Replace the video's audio with the mix through `audio_filter`, keeping picture and chapters."""
+    temporary = video.with_name("audio-corrected.mp4")
+    subprocess.run(FFMPEG + [
+        "-i", str(video), "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", str(mix),
+        "-map", "0:v:0", "-map", "1:a:0", "-map_chapters", "0", "-c:v", "copy",
+        "-af", f"{audio_filter},{STEREO},afade=t=out:st={max(0, seconds - fade)}:d={fade}",
+        "-t", str(seconds), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(temporary),
+    ], check=True)
+    temporary.replace(video)
 
 
 def read_batches(directory, known, count, brief=None):
@@ -325,12 +337,21 @@ def main(argv=None):
                 title, seed, seconds, chapter_list, args.out, scratch, clips=args.clips)
 
         target = LOUDNESS.get(purpose, TARGET_LUFS)
-        audio_filter = fit_loudness(mix, target=target)
-        video = args.out / "original-music.mp4"
+        audio_filter, headroom = fit_loudness(mix, target=target), 1.0
+        video, fade = args.out / "original-music.mp4", 0.8 if args.preview else 5
         render_video(mix, reel, backdrop, text, video, seconds, draft=False, audio_filter=audio_filter,
-                     metadata=metadata, audio_fade_seconds=0.8 if args.preview else 5,
-                     still_frames=args.visual_mode != "footage")
-        protect_peaks(video)
+                     metadata=metadata, audio_fade_seconds=fade, still_frames=args.visual_mode != "footage")
+        # AAC can push a few peaks above the limit. Lower only the limiter's ceiling by that much
+        # and re-encode the audio, instead of turning the whole mix down.
+        for _ in range(2):
+            overshoot = encoded_overshoot(video)
+            if not overshoot:
+                break
+            headroom += overshoot + 0.3
+            print(f"Encoding raised peaks {overshoot:.1f} dB over the limit; lowering the limiter ceiling.", flush=True)
+            audio_filter = fit_loudness(mix, target=target, headroom=headroom)
+            reencode_audio(video, mix, audio_filter, seconds, fade)
+        protect_peaks(video)  # Last resort; rarely needed after the ceiling is lowered.
 
         short = None
         if not args.preview and seconds >= SHORT_SECONDS + 15:
