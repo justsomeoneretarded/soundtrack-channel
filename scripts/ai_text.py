@@ -1,12 +1,16 @@
 """Motivational typography for house mixes."""
-from PIL import Image, ImageDraw
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageOps
 
 from soundtrack.common import HEIGHT, WIDTH, font
 from scripts.ai_stills import slideshow
 
+THUMBNAIL_ART = Path(__file__).with_name("assets") / "house-focus.jpg"
+
 HEADLINES = (
-    "FOCUS", "LOCK IN", "DEEP WORK", "BUILD MOMENTUM", "STAY READY",
-    "KEEP GOING", "FIND YOUR FLOW", "SHOW UP", "MAKE IT COUNT", "FINISH STRONG",
+    "deep focus.", "lock in.", "deep work.", "build momentum.", "stay ready.",
+    "keep going.", "find your flow.", "show up.", "make it count.", "finish strong.",
 )
 MESSAGES = (
     "Pick one thing and start.", "Give this moment your full attention.",
@@ -18,12 +22,12 @@ MESSAGES = (
 )
 
 
-def text_card(message, headline=False, title=""):
+def text_card(message, title=""):
     background = (9, 13, 21)
-    foreground = (248, 227, 161) if headline else (242, 243, 247)
+    foreground = (242, 243, 247)
     image = Image.new("RGB", (WIDTH, HEIGHT), background)
     draw = ImageDraw.Draw(image)
-    for size in range(112 if headline else 66, 19, -2):
+    for size in range(66, 19, -2):
         face = font("DejaVuSans-Bold.ttf", size)
         if face.getlength(message) <= WIDTH * 0.83:
             break
@@ -37,9 +41,24 @@ def text_card(message, headline=False, title=""):
     return image
 
 
-def text_presentation(output, scratch, seconds, title):
+def make_thumbnails(output):
+    with Image.open(THUMBNAIL_ART) as source:
+        base = ImageOps.fit(source.convert("RGB"), (WIDTH, HEIGHT), centering=(0.5, 0.0))
+    band_top = round(HEIGHT * 0.80)
+    ImageDraw.Draw(base).rectangle((0, band_top, WIDTH, HEIGHT), fill="white")
     for index, message in enumerate(HEADLINES):
+        image = base.copy()
+        for size in range(75, 31, -2):
+            face = font("DejaVuSans-Bold.ttf", size)
+            if face.getlength(message) <= WIDTH * 0.84:
+                break
+        ImageDraw.Draw(image).text((WIDTH / 2, (band_top + HEIGHT) / 2), message,
+                                  fill=(12, 12, 12), font=face, anchor="mm")
         name = "thumbnail.jpg" if index == 0 else f"thumbnail-{index + 1}.jpg"
-        text_card(message, headline=True).save(output / name, quality=94)
+        image.save(output / name, quality=94)
+
+
+def text_presentation(output, scratch, seconds, title):
+    make_thumbnails(output)
     cards = [(text_card(message, title=title), None, -1) for message in MESSAGES]
     return slideshow(cards, scratch, seconds, hold_seconds=8)
