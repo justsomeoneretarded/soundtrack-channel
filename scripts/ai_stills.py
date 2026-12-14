@@ -68,20 +68,20 @@ def commons_photos(queries, limit=10):
     return images, credits
 
 
-def slideshow(frames, scratch, seconds):
+def slideshow(frames, scratch, seconds, *, hold_seconds=PHOTO_SECONDS):
     tiles = []
     for index, (image, _, _) in enumerate(frames):
         image_path = scratch / f"photo-{index}.jpg"
         clip = scratch / f"photo-{index}.mp4"
         ImageOps.fit(image, (WIDTH, HEIGHT), Image.Resampling.LANCZOS).save(image_path, quality=94)
         subprocess.run(FFMPEG + [
-            "-loop", "1", "-framerate", "24", "-i", str(image_path), "-t", str(PHOTO_SECONDS),
+            "-loop", "1", "-framerate", "24", "-i", str(image_path), "-t", str(hold_seconds),
             "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-threads", "2",
             "-pix_fmt", "yuv420p", str(clip),
         ], check=True)
         tiles.append(clip)
     playlist = scratch / "photos.ffconcat"
-    count = math.ceil((seconds + 1) / PHOTO_SECONDS)
+    count = math.ceil((seconds + 1) / hold_seconds)
     playlist.write_text("ffconcat version 1.0\n" + "".join(
         f"file '{tiles[index % len(tiles)].name}'\n" for index in range(count)
     ), encoding="utf-8")

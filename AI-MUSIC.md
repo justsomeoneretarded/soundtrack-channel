@@ -52,7 +52,9 @@ Select **70 minutes (GitHub CPU)** for a longer mix from 19 fresh four-minute cu
 All three AI workflows offer a **Purpose** dropdown. Study, Work / Focus, Walking, Sleeping, Running, Workout, Relaxation, Meditation, Reading, Gaming, and General listening provide different music directions. They guide the model's rhythm, dynamics, and arrangement. Treat BPM ranges as prompt targets.
 
 - **Render original AI music** defaults to a film-scene reel and also offers real still images.
-- **Render AI music with real still images** keeps the soundtrack-style thumbnail layout and searches TMDB for official stills when available. A custom photo query searches Wikimedia Commons instead. The slideshow uses photos, and its upload description credits the sources.
+- The **stills** setting in **Render original AI music** keeps the soundtrack-style thumbnail layout and searches TMDB for official stills when available. A custom photo query searches Wikimedia Commons instead. The slideshow uses photos, and its upload description credits the sources.
 - **Render Ethiopian-inspired AI music** starts with a tizita-inspired Ethio-jazz brief and Ethiopian photography. It uses the same thumbnail typography with a real photo and a purpose-specific headline such as **ETHIO-JAZZ STUDY**. You can enter a specific photo query or select footage for a movie title.
 
-The still-photo workflows do not extract frames from video. Wikimedia Commons photos are filtered for reusable licenses and credited in the export. The playlist cue history is shared by all three workflows.
+- **Render house music with motivational text** uses original instrumental house and text cards on a plain background. It generates ten different thumbnail headlines and does not fetch photos or footage.
+
+The still-photo mode does not extract frames from video. Wikimedia Commons photos are filtered for reusable licenses and credited in the export. The playlist cue history is shared by all three workflows.
