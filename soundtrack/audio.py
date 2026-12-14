@@ -184,12 +184,12 @@ def write_mix(path, sources, passages, secs, rng, style="mix", *, cue_overlap=No
     return timeline
 
 
-def measure_loudness(pcm, *, target=LOUDNESS["I"]):
-    """First loudnorm pass over the raw mix. Returns measured values or None."""
+def measure_loudness(pcm, *, target=LOUDNESS["I"], chain=None, quiet=False):
+    """loudnorm measurement of the raw mix, or of the mix through `chain`. Values or None."""
+    measure = "loudnorm=I={I}:TP={TP}:LRA={LRA}:print_format=json".format(**{**LOUDNESS, "I": target})
     result = subprocess.run(
         ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "info", "-f", "f32le", "-ar", str(RATE),
-         "-ac", "2", "-i", str(pcm), "-af",
-         "loudnorm=I={I}:TP={TP}:LRA={LRA}:print_format=json".format(**{**LOUDNESS, "I": target}), "-f", "null", "-"],
+         "-ac", "2", "-i", str(pcm), "-af", f"{chain},{measure}" if chain else measure, "-f", "null", "-"],
         capture_output=True, text=True,
     )
     found = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", result.stderr)
@@ -204,6 +204,8 @@ def measure_loudness(pcm, *, target=LOUDNESS["I"]):
         return None
     if not all(math.isfinite(value) for value in values.values()):
         return None
+    if quiet:
+        return values
     print(f"Measured {values['input_i']:.1f} LUFS, {values['input_tp']:.1f} dBTP; "
           f"targeting {target:.0f} LUFS.", flush=True)
     return values
@@ -247,3 +249,34 @@ def loudest_window(pcm, total_seconds, length):
     lo = min(int(total_seconds * 0.05), len(window) - 1)
     hi = max(lo + 1, min(len(window), int(total_seconds - length - 6)))
     return float(lo + int(np.argmax(window[lo:hi])))
+
+
+def fit_loudness(pcm, *, target=LOUDNESS["I"], max_limiting=6.0, rounds=2):
+    """A gain and true-peak limiter chain that reaches `target` after limiting.
+
+    A limiter lowers the overall level as well as the peaks, so the first chain usually
+    lands short. Each round measures the limited result and adds the shortfall, never asking
+    the limiter for more than `max_limiting` dB of peak reduction.
+    """
+    measured = measure_loudness(pcm, target=target)
+    if not measured:
+        return "anull"
+    ceiling_db = LOUDNESS["TP"] - 1.0
+    limit = f"alimiter=limit={10 ** (ceiling_db / 20):.4f}:attack=4:release=50:level=false"
+    # Never turn a quiet mix down just because a few peaks are already hot.
+    most = max(ceiling_db - measured["input_tp"] + max_limiting, min(target - measured["input_i"], 0.0))
+    gain = min(target - measured["input_i"], most)
+    chain = "anull"
+    for _ in range(rounds + 1):
+        chain = f"volume={gain:.2f}dB"
+        if measured["input_tp"] + gain > ceiling_db:
+            chain += f",aresample={RATE * 4},{limit},aresample={RATE}"
+        result = measure_loudness(pcm, target=target, chain=chain, quiet=True)
+        if not result:
+            break
+        shortfall = target - result["input_i"]
+        print(f"After limiting: {result['input_i']:.1f} LUFS, {result['input_tp']:.1f} dBTP.", flush=True)
+        if shortfall < 0.3 or gain >= most:
+            break
+        gain = min(gain + shortfall, most)
+    return chain
