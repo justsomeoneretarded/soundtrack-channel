@@ -41,6 +41,10 @@ on:
         description: Upload the finished video to YouTube and schedule it for 17:00 Ethiopia time
         type: boolean
         default: true
+      youtube_playlist:
+        description: Playlist for the upload (created if missing; blank for none)
+        type: string
+        default: 'Deep Focus House Mixes'
 permissions:
   actions: read
   contents: write
@@ -59,4 +63,5 @@ jobs:
       recovery_run: ${{ inputs.recovery_run }}
       remaster: ${{ inputs.remaster }}
       upload_youtube: ${{ inputs.upload_youtube }}
+      youtube_playlist: ${{ inputs.youtube_playlist }}
     secrets: inherit

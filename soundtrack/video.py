@@ -7,6 +7,10 @@ from .reel import BAR, frame_size
 
 # Pin the program audio to stereo through the filter graph.
 STEREO = f"aformat=sample_fmts=fltp:sample_rates={RATE}:channel_layouts=stereo"
+# YouTube's recommended stereo upload rate. At 192 kbps FFmpeg's AAC encoder pushed the peaks of
+# bass-heavy mixes up to 5 dB past the limiter (house: +2.7 dBTP from a -2.5 dBTP mix); at
+# higher rates it stays close to the source.
+AUDIO_BITRATE = "384k"
 
 
 def _check_duration(output, seconds):
@@ -85,7 +89,7 @@ def render_video(audio, reel, backdrop, text, output, seconds, draft,
         "-filter_complex_threads", "2", *inputs,
         "-filter_complex", ";".join(graph), "-map", "[v]", "-map", "[a]", *meta_args,
         "-t", str(seconds), "-r", str(fps), "-c:v", "libx264", "-threads", "4", "-preset", "veryfast",
-        "-crf", "20", "-tune", "film", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+        "-crf", "20", "-tune", "film", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
         "-movflags", "+faststart", str(output),
     ], check=True)
     _check_duration(output, seconds)
@@ -118,6 +122,6 @@ def render_short(audio, reel, backdrop, overlay, output, start, seconds, audio_f
         "-framerate", str(fps), "-i", str(overlay),
         "-filter_complex", ";".join(graph), "-map", "[v]", "-map", "[a]", "-t", str(seconds),
         "-r", str(fps), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output),
+        "-c:a", "aac", "-b:a", AUDIO_BITRATE, "-movflags", "+faststart", str(output),
     ], check=True)
     _check_duration(output, seconds)

@@ -21,7 +21,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 from soundtrack.audio import fit_loudness, loudest_window, prepare, write_mix
 from soundtrack.common import FFMPEG, RATE
 from soundtrack.metadata import chapters as album_chapters, write_ffmetadata
-from soundtrack.video import STEREO, render_short, render_video
+from soundtrack.video import AUDIO_BITRATE, STEREO, render_short, render_video
 from soundtrack.visuals import short_overlay
 
 from scripts.ai_arrangement import order_passages, rhythmic_overlap
@@ -170,7 +170,7 @@ def reencode_audio(video, mix, audio_filter, seconds, fade):
         "-i", str(video), "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", str(mix),
         "-map", "0:v:0", "-map", "1:a:0", "-map_chapters", "0", "-c:v", "copy",
         "-af", f"{audio_filter},{STEREO},afade=t=out:st={max(0, seconds - fade)}:d={fade}",
-        "-t", str(seconds), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(temporary),
+        "-t", str(seconds), "-c:a", "aac", "-b:a", AUDIO_BITRATE, "-movflags", "+faststart", str(temporary),
     ], check=True)
     temporary.replace(video)
 

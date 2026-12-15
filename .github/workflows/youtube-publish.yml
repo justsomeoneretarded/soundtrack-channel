@@ -9,6 +9,10 @@ on:
         description: The run ID of the finished AI mix (the number in the run's web address)
         type: string
         required: true
+      playlist:
+        description: Optional playlist to add it to (created if missing)
+        type: string
+        default: 'Deep Focus House Mixes'
 permissions:
   actions: read
   contents: read
@@ -51,6 +55,7 @@ jobs:
           YOUTUBE_OAUTH_JSON: ${{ secrets.YOUTUBE_OAUTH_JSON }}
           YOUTUBE_CHANNEL_ID: ${{ vars.YOUTUBE_CHANNEL_ID }}
           YOUTUBE_PUBLISH_HOURS_UTC: ${{ vars.YOUTUBE_PUBLISH_HOURS_UTC }}
+          YOUTUBE_PLAYLIST: ${{ inputs.playlist }}
           SOURCE_RUN: ${{ inputs.run_id }}
         run: python -m scripts.youtube_upload upload --run-id "$SOURCE_RUN"
       - name: Keep the upload receipt (no credentials)

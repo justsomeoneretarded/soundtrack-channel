@@ -41,4 +41,5 @@ jobs:
       visual_mode: text
       profile: house
       upload_youtube: true
+      youtube_playlist: Deep Focus House Mixes
     secrets: inherit
