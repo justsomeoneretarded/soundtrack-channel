@@ -105,7 +105,7 @@ def test_rerun_never_uploads_twice(kit):
 
 
 def test_wrong_channel_and_bad_settings_are_refused(kit, monkeypatch):
-    with pytest.raises(yt.UploadError, match="different channel"):
+    with pytest.raises(yt.UploadError, match="but YOUTUBE_CHANNEL_ID is"):
         yt.upload(kit, FakeYouTube(channel="UC" + "b" * 22), CHANNEL, "1", now=NOON)
     with pytest.raises(yt.UploadError, match="UC"):
         yt.upload(kit, FakeYouTube(), "@myhandle", "1", now=NOON)
