@@ -180,3 +180,12 @@ def test_playlist_add_retries_and_reruns_complete_it(kit, monkeypatch):
     service.videos_on_channel = [{"id": "abcdefghijk", "snippet": {"tags": ["soundtrack-run-9"]}, "status": {}}]
     again = yt.upload(kit, service, CHANNEL, "9", now=NOON, hours=(14,), playlist_name="Deep Focus House Mixes")
     assert again["status"] == "already_uploaded" and len(service.playlist_items) == 1
+
+
+def test_each_purpose_gets_its_own_playlist():
+    template = "Cinematic Music for {use}"
+    assert yt.playlist_for(template, "Study") == "Cinematic Music for Study"
+    assert yt.playlist_for(template, "Work / Focus") == "Cinematic Music for Work"
+    assert yt.playlist_for(template, "Sleeping") == "Cinematic Music for Sleep"
+    assert yt.playlist_for(template, "General listening") == "Cinematic Music"
+    assert yt.playlist_for("Deep Focus House Mixes", "Study") == "Deep Focus House Mixes"

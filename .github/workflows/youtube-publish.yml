@@ -9,10 +9,15 @@ on:
         description: The run ID of the finished AI mix (the number in the run's web address)
         type: string
         required: true
+      channel:
+        description: Which channel to upload to
+        type: choice
+        options: [house, cinematic, ethiopian]
+        default: house
       playlist:
-        description: Optional playlist to add it to (created if missing)
+        description: Playlist (created if missing; blank uses the channel's usual one; {use} becomes the purpose)
         type: string
-        default: 'Deep Focus House Mixes'
+        default: ''
 permissions:
   actions: read
   contents: read
@@ -52,10 +57,10 @@ jobs:
           path: upload/
       - name: Upload to YouTube and schedule it
         env:
-          YOUTUBE_OAUTH_JSON: ${{ secrets.YOUTUBE_OAUTH_JSON }}
-          YOUTUBE_CHANNEL_ID: ${{ vars.YOUTUBE_CHANNEL_ID }}
-          YOUTUBE_PUBLISH_HOURS_UTC: ${{ vars.YOUTUBE_PUBLISH_HOURS_UTC }}
-          YOUTUBE_PLAYLIST: ${{ inputs.playlist }}
+          YOUTUBE_OAUTH_JSON: ${{ inputs.channel == 'house' && secrets.YOUTUBE_OAUTH_JSON || '' }}${{ inputs.channel == 'cinematic' && secrets.YOUTUBE_OAUTH_JSON_CINEMATIC || '' }}${{ inputs.channel == 'ethiopian' && secrets.YOUTUBE_OAUTH_JSON_ETHIOPIAN || '' }}
+          YOUTUBE_CHANNEL_ID: ${{ inputs.channel == 'house' && vars.YOUTUBE_CHANNEL_ID || '' }}${{ inputs.channel == 'cinematic' && vars.YOUTUBE_CHANNEL_ID_CINEMATIC || '' }}${{ inputs.channel == 'ethiopian' && vars.YOUTUBE_CHANNEL_ID_ETHIOPIAN || '' }}
+          YOUTUBE_PUBLISH_HOURS_UTC: ${{ inputs.channel == 'house' && (vars.YOUTUBE_PUBLISH_HOURS_UTC || '14') || '' }}${{ inputs.channel == 'cinematic' && (vars.YOUTUBE_PUBLISH_HOURS_UTC_CINEMATIC || '15') || '' }}${{ inputs.channel == 'ethiopian' && (vars.YOUTUBE_PUBLISH_HOURS_UTC_ETHIOPIAN || '14') || '' }}
+          YOUTUBE_PLAYLIST: ${{ inputs.playlist || (inputs.channel == 'house' && 'Deep Focus House Mixes' || inputs.channel == 'cinematic' && 'Cinematic Music for {use}' || '') }}
           SOURCE_RUN: ${{ inputs.run_id }}
         run: python -m scripts.youtube_upload upload --run-id "$SOURCE_RUN"
       - name: Keep the upload receipt (no credentials)

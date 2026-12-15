@@ -100,11 +100,21 @@ python -m scripts.ai_music --history ai-history --title "City After Midnight" \
 
 Film stills and footage can still receive copyright claims. Photos from Commons are reusable under their licenses when credited, which the description does.
 
-## Automatic YouTube uploads (house mixes)
+## Automatic YouTube uploads
 
 **Daily house mix to YouTube** runs every morning at 08:23 Ethiopia time. It makes a 60-minute house mix with the next title from its list, uploads it as **private**, and uses YouTube's own scheduler to make it **public at 17:00 Ethiopia time**. If a run finishes too late for that day's slot, or the slot is already taken, the video takes the next free day. This works the same way as the Protestant-Mezmur uploader.
 
-One-time setup (done once per channel):
+**Daily cinematic mix to YouTube** runs every day at 10:47 Ethiopia time on the cinematic channel. It takes the next title, mood and purpose from its list, and the video goes public at **18:00 Ethiopia time** in that purpose's playlist ("Cinematic Music for Study", "Cinematic Music for Work", "Cinematic Music for Sleep" and so on; general listening goes into "Cinematic Music").
+
+Each kind of music has its own channel and its own settings. A missing setting stops the upload; it never falls back to another channel.
+
+| Music | Secret | Variable | Release (UTC hours, optional variable) |
+| --- | --- | --- | --- |
+| House | `YOUTUBE_OAUTH_JSON` | `YOUTUBE_CHANNEL_ID` | `YOUTUBE_PUBLISH_HOURS_UTC`, default `14` (17:00 EAT) |
+| Cinematic | `YOUTUBE_OAUTH_JSON_CINEMATIC` | `YOUTUBE_CHANNEL_ID_CINEMATIC` | `YOUTUBE_PUBLISH_HOURS_UTC_CINEMATIC`, default `15` (18:00 EAT) |
+| Ethiopian | `YOUTUBE_OAUTH_JSON_ETHIOPIAN` | `YOUTUBE_CHANNEL_ID_ETHIOPIAN` | `YOUTUBE_PUBLISH_HOURS_UTC_ETHIOPIAN`, default `14` |
+
+One-time setup for each channel:
 
 | Where | Name | Value |
 | --- | --- | --- |
@@ -113,7 +123,7 @@ One-time setup (done once per channel):
 | Variables (optional) | `YOUTUBE_PUBLISH_HOURS_UTC` | Release hours in UTC, e.g. `14` (17:00 EAT, the default) or `6,14` |
 
 - **Manual runs:** **Render house music with motivational text** has an **upload_youtube** box, ticked by default. Untick it to only make the video.
-- **Upload an earlier run:** **Publish an AI mix to YouTube** takes a finished run's ID and uploads that video without rendering again.
+- **Upload an earlier run:** **Publish an AI mix to YouTube** takes a finished run's ID and the channel, and uploads that video without rendering again.
 - **No duplicates:** every upload is tagged with the run that made it, and the uploader checks the channel for that tag first, so re-running never posts twice.
 - **Thumbnails:** the first thumbnail is set automatically. YouTube allows custom thumbnails only on channels that have verified a phone number; without that, the video still uploads and the run shows a warning.
 - **Checking a run:** each upload run's summary shows the video link and when it goes public, and keeps a `youtube-upload.json` receipt.
