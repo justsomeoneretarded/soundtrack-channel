@@ -5,7 +5,7 @@ name: Daily cinematic mix to YouTube
 # purpose's playlist ("Cinematic Music for Study", "Cinematic Music for Work", ...).
 on:
   schedule:
-    - cron: '47 7 * * *'  # 10:47 Ethiopia time, after the house mix's cue jobs; takes about 2–3 hours.
+    - cron: '23 22 * * *'  # 01:23 Ethiopia time (22:23 UTC the evening before); takes about 2–3 hours.
   workflow_dispatch:
 permissions:
   actions: read

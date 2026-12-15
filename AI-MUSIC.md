@@ -105,7 +105,7 @@ Film stills and footage can still receive copyright claims. Photos from Commons 
 
 **Daily house mix to YouTube** runs every morning at 08:23 Ethiopia time. It makes a 60-minute house mix with the next title from its list, uploads it as **private**, and uses YouTube's own scheduler to make it **public at 17:00 Ethiopia time**. If a run finishes too late for that day's slot, or the slot is already taken, the video takes the next free day. This works the same way as the Protestant-Mezmur uploader.
 
-**Daily cinematic mix to YouTube** runs every day at 10:47 Ethiopia time on the cinematic channel. It takes the next title, mood and purpose from its list, and the video goes public at **18:00 Ethiopia time** in that purpose's playlist ("Cinematic Music for Study", "Cinematic Music for Work", "Cinematic Music for Sleep" and so on; general listening goes into "Cinematic Music").
+**Daily cinematic mix to YouTube** runs every day at 01:23 Ethiopia time on the cinematic channel. It takes the next title, mood and purpose from its list, and the video goes public at **18:00 Ethiopia time** in that purpose's playlist ("Cinematic Music for Study", "Cinematic Music for Work", "Cinematic Music for Sleep" and so on; general listening goes into "Cinematic Music").
 
 Each kind of music has its own channel and its own settings. A missing setting stops the upload; it never falls back to another channel.
 
