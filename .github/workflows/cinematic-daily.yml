@@ -1,0 +1,73 @@
+name: Daily cinematic mix to YouTube
+# Every day: make a 60-minute original cinematic mix and upload it to the cinematic channel,
+# scheduled to go public at 18:00 Ethiopia time (or the next free day if it finishes late).
+# Each day takes the next title, mood and purpose below, and the video goes into that
+# purpose's playlist ("Cinematic Music for Study", "Cinematic Music for Work", ...).
+on:
+  schedule:
+    - cron: '47 7 * * *'  # 10:47 Ethiopia time, after the house mix's cue jobs; takes about 2–3 hours.
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: cinematic-daily
+  cancel-in-progress: false
+jobs:
+  pick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      title: ${{ steps.pick.outputs.title }}
+      mood: ${{ steps.pick.outputs.mood }}
+      purpose: ${{ steps.pick.outputs.purpose }}
+    steps:
+      - id: pick
+        run: |
+          # title|mood|purpose. Purposes alternate, so every playlist grows.
+          sessions=(
+            "City After Midnight|rainy night, felt piano, cello|Study"
+            "Deep Work Session|steady and focused, piano and soft strings|Work / Focus"
+            "Pages and Rain|rain on the window, cello and piano|Reading"
+            "Snowfall Over the City|quiet winter night, celesta and piano|Sleeping"
+            "Lake at Dusk|still water at sunset, piano and warm strings|Relaxation"
+            "Mountain Silence|misty peaks, alto flute and soft pads|Meditation"
+            "Library at Dawn|soft morning light, piano and strings|Study"
+            "Last Train to Tokyo|night city lights, Rhodes and strings|Work / Focus"
+            "Golden Hour|warm sunset, French horn and strings|General listening"
+            "Autumn Reading Room|fireplace warmth, cello and nylon-string guitar|Reading"
+            "Starlight Lullaby|soft night sky, celesta and harp|Sleeping"
+            "Ocean Memories|slow waves, warm horns and strings|Relaxation"
+            "Midnight Exam Prep|calm and steady, felt piano|Study"
+            "Quiet Office Hours|minimal piano and soft pads|Work / Focus"
+            "Forest Sanctuary|morning forest, harp and flute|Meditation"
+            "The Long Road Home|open highway at dusk, guitar and strings|General listening"
+            "Coffee Shop Morning|warm acoustic guitar and piano|Study"
+            "Night Shift|dark city, synth pads and cello|Work / Focus"
+            "Northern Lights|vast arctic sky, warm synth pads and strings|Relaxation"
+            "Epic Focus|rising strings and horns, heroic|Gaming"
+            "Moonlit Study Hall|late night, solo violin and piano|Study"
+            "Rain on the Studio Roof|steady rain, Rhodes and cello|Work / Focus"
+            "Old Bookshop|dusty shelves, string quartet|Reading"
+            "Deep Sleep Ocean|distant waves, soft strings, no drums|Sleeping"
+          )
+          day=$(( $(date -u +%s) / 86400 ))
+          IFS='|' read -r title mood purpose <<< "${sessions[$(( day % ${#sessions[@]} ))]}"
+          {
+            echo "title=$title"
+            echo "mood=$mood"
+            echo "purpose=$purpose"
+          } >> "$GITHUB_OUTPUT"
+  render:
+    needs: pick
+    uses: ./.github/workflows/ai-music.yml
+    with:
+      title: ${{ needs.pick.outputs.title }}
+      mood: ${{ needs.pick.outputs.mood }}
+      purpose: ${{ needs.pick.outputs.purpose }}
+      length: 60 minutes
+      visual_mode: stills
+      profile: general
+      upload_youtube: true
+      youtube_playlist: Cinematic Music for {use}
+    secrets: inherit

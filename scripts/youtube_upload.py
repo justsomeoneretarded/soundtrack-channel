@@ -23,6 +23,24 @@ SCOPES = ["https://www.googleapis.com/auth/youtube.force-ssl"]
 # 17:00 Ethiopia time (EAT, UTC+3) every day; set YOUTUBE_PUBLISH_HOURS_UTC to change, e.g. "14" or "6,14".
 DEFAULT_HOURS_UTC = (14,)
 MIN_LEAD = timedelta(minutes=15)
+# How a purpose reads in a playlist name such as "Cinematic Music for {use}".
+PLAYLIST_USE = {
+    "Study": "Study", "Work / Focus": "Work", "Reading": "Reading", "Relaxation": "Relaxation",
+    "Sleeping": "Sleep", "Meditation": "Meditation", "Gaming": "Gaming", "Walking": "Walking",
+    "Running": "Running", "Workout": "Workouts", "General listening": "",
+}
+
+
+def playlist_for(template, purpose):
+    """One playlist per purpose: "Cinematic Music for {use}" becomes "Cinematic Music for Study".
+
+    General listening drops the "for …" part ("Cinematic Music").
+    """
+    if "{use}" not in template:
+        return template
+    use = PLAYLIST_USE.get(purpose, "")
+    name = template.replace("{use}", use) if use else re.sub(r"\s*(for|-|·|\|)?\s*\{use\}", "", template)
+    return " ".join(name.split())
 
 
 class UploadError(RuntimeError):
@@ -89,13 +107,15 @@ def load_kit(folder):
     for path in (video, thumbnail, folder / "youtube-title.txt", folder / "youtube-description.txt"):
         if not path.is_file():
             raise UploadError(f"Missing {path.name}; upload only a complete finished mix")
+    manifest_file = folder / "manifest.json"
+    purpose = json.loads(manifest_file.read_text(encoding="utf-8")).get("purpose", "") if manifest_file.exists() else ""
     tags_file = folder / "youtube-tags.txt"
     tags = [tag.strip() for tag in tags_file.read_text(encoding="utf-8").split(",")] if tags_file.exists() else []
     return {
         "folder": folder, "video": video, "thumbnail": thumbnail,
         "title": limit_title((folder / "youtube-title.txt").read_text(encoding="utf-8").strip()),
         "description": limit_description((folder / "youtube-description.txt").read_text(encoding="utf-8")),
-        "tags": tags,
+        "tags": tags, "purpose": purpose,
     }
 
 
@@ -274,7 +294,8 @@ def main(argv=None):
         if not re.fullmatch(r"[0-9]+|local", args.run_id):
             raise UploadError("The run ID must be a number")
         receipt = upload(kit, youtube_client(), os.environ.get("YOUTUBE_CHANNEL_ID", "").strip(), args.run_id,
-                         playlist_name=" ".join(os.environ.get("YOUTUBE_PLAYLIST", "").split())[:150])
+                         playlist_name=playlist_for(" ".join(os.environ.get("YOUTUBE_PLAYLIST", "").split()),
+                                                    kit["purpose"])[:150])
     except UploadError as error:
         print(f"::error::{error}")
         return 1

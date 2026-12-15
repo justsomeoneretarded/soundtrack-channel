@@ -47,13 +47,13 @@ on:
         type: boolean
         default: false
       upload_youtube:
-        description: Upload the finished video to YouTube and schedule it (needs YOUTUBE_OAUTH_JSON and YOUTUBE_CHANNEL_ID)
+        description: Upload to the channel for this music (cinematic needs YOUTUBE_OAUTH_JSON_CINEMATIC and YOUTUBE_CHANNEL_ID_CINEMATIC)
         type: boolean
         default: false
       youtube_playlist:
-        description: Optional playlist to add the upload to (created if missing)
+        description: Playlist (created if missing); {use} becomes the purpose, so each purpose gets its own
         type: string
-        default: ''
+        default: 'Cinematic Music for {use}'
   workflow_call:
     inputs:
       title:
@@ -114,12 +114,16 @@ jobs:
       - name: Check the YouTube settings before any work (only when uploading)
         if: inputs.upload_youtube
         env:
-          YOUTUBE_OAUTH_JSON: ${{ secrets.YOUTUBE_OAUTH_JSON }}
-          YOUTUBE_CHANNEL_ID: ${{ vars.YOUTUBE_CHANNEL_ID }}
+          # Each kind of music has its own channel. Only the matching secret is passed, with no
+          # fallback, so a missing setting can never send a video to another channel.
+          YOUTUBE_OAUTH_JSON: ${{ (inputs.profile || 'general') == 'house' && secrets.YOUTUBE_OAUTH_JSON || '' }}${{ (inputs.profile || 'general') == 'general' && secrets.YOUTUBE_OAUTH_JSON_CINEMATIC || '' }}${{ (inputs.profile || 'general') == 'ethiopian' && secrets.YOUTUBE_OAUTH_JSON_ETHIOPIAN || '' }}
+          YOUTUBE_CHANNEL_ID: ${{ (inputs.profile || 'general') == 'house' && vars.YOUTUBE_CHANNEL_ID || '' }}${{ (inputs.profile || 'general') == 'general' && vars.YOUTUBE_CHANNEL_ID_CINEMATIC || '' }}${{ (inputs.profile || 'general') == 'ethiopian' && vars.YOUTUBE_CHANNEL_ID_ETHIOPIAN || '' }}
+          PROFILE: ${{ (inputs.profile || 'general') }}
           LENGTH: ${{ inputs.length }}
         run: |
-          [ -n "$YOUTUBE_OAUTH_JSON" ] || { echo "::error::Add the YOUTUBE_OAUTH_JSON secret (Settings > Secrets and variables > Actions)."; exit 1; }
-          [[ "$YOUTUBE_CHANNEL_ID" =~ ^UC[A-Za-z0-9_-]{22}$ ]] || { echo "::error::Set the YOUTUBE_CHANNEL_ID variable to the channel's UC... ID."; exit 1; }
+          suffix=$(case "$PROFILE" in house) echo "" ;; general) echo "_CINEMATIC" ;; *) echo "_ETHIOPIAN" ;; esac)
+          [ -n "$YOUTUBE_OAUTH_JSON" ] || { echo "::error::Add the YOUTUBE_OAUTH_JSON$suffix secret (Settings > Secrets and variables > Actions)."; exit 1; }
+          [[ "$YOUTUBE_CHANNEL_ID" =~ ^UC[A-Za-z0-9_-]{22}$ ]] || { echo "::error::Set the YOUTUBE_CHANNEL_ID$suffix variable to the channel's UC... ID."; exit 1; }
           [[ "$LENGTH" != "30 seconds"* ]] || { echo "::error::Previews are not uploaded; choose 5, 60 or 70 minutes."; exit 1; }
       - name: Choose the jobs and preserve any recovered cues
         id: plan
@@ -551,9 +555,9 @@ jobs:
           path: upload/
       - name: Upload to YouTube and schedule it
         env:
-          YOUTUBE_OAUTH_JSON: ${{ secrets.YOUTUBE_OAUTH_JSON }}
-          YOUTUBE_CHANNEL_ID: ${{ vars.YOUTUBE_CHANNEL_ID }}
-          YOUTUBE_PUBLISH_HOURS_UTC: ${{ vars.YOUTUBE_PUBLISH_HOURS_UTC }}
+          YOUTUBE_OAUTH_JSON: ${{ (inputs.profile || 'general') == 'house' && secrets.YOUTUBE_OAUTH_JSON || '' }}${{ (inputs.profile || 'general') == 'general' && secrets.YOUTUBE_OAUTH_JSON_CINEMATIC || '' }}${{ (inputs.profile || 'general') == 'ethiopian' && secrets.YOUTUBE_OAUTH_JSON_ETHIOPIAN || '' }}
+          YOUTUBE_CHANNEL_ID: ${{ (inputs.profile || 'general') == 'house' && vars.YOUTUBE_CHANNEL_ID || '' }}${{ (inputs.profile || 'general') == 'general' && vars.YOUTUBE_CHANNEL_ID_CINEMATIC || '' }}${{ (inputs.profile || 'general') == 'ethiopian' && vars.YOUTUBE_CHANNEL_ID_ETHIOPIAN || '' }}
+          YOUTUBE_PUBLISH_HOURS_UTC: ${{ (inputs.profile || 'general') == 'house' && (vars.YOUTUBE_PUBLISH_HOURS_UTC || '14') || '' }}${{ (inputs.profile || 'general') == 'general' && (vars.YOUTUBE_PUBLISH_HOURS_UTC_CINEMATIC || '15') || '' }}${{ (inputs.profile || 'general') == 'ethiopian' && (vars.YOUTUBE_PUBLISH_HOURS_UTC_ETHIOPIAN || '14') || '' }}
           YOUTUBE_PLAYLIST: ${{ inputs.youtube_playlist }}
         run: python -m scripts.youtube_upload upload
       - name: Keep the upload receipt (no credentials)
