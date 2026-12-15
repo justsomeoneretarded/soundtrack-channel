@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from scripts import ai_motion, ai_music, ai_stills
-from scripts.ai_copy import description, tags, title_options
+from scripts.ai_copy import description, tags, title_options  # noqa: F401
 from scripts.ai_plan import PACE, plan_cues, preview_plan
 from scripts.ai_quality import variety
 from soundtrack.common import media_duration
@@ -277,3 +277,23 @@ def test_cinematic_uses_the_house_title_and_thumbnail_style(tmp_path):
                                      count=2, photos=[photo])
     image = np.asarray(Image.open(paths[0]))
     assert image.shape == (720, 1280, 3) and image[:60].mean() < 120  # The photo is dimmed behind the text.
+
+
+def test_descriptions_hold_only_the_opening_chapters_and_hashtags():
+    from soundtrack.metadata import describe
+
+    plans = [{"lead": "felt piano", "key": "A minor", "bpm": 72}, {"lead": "solo cello", "key": "C major", "bpm": 80},
+             {"lead": "French horn", "key": "E minor", "bpm": 76}]
+    chapters = [(0, "Opening · Felt piano"), (1200, "Rising · Solo cello")]
+    house = description("Late Night Build", "house", "Work / Focus", 3600, plans, chapters, [], "text")
+    blocks = house.strip().split("\n\n")
+    assert len(blocks) == 3 and blocks[1].startswith("0:00 Opening") and blocks[2].startswith("#")
+    for unwanted in ("About the music", "Keys:", "Tempo", "ACE-Step", "Chapters", "Mood:"):
+        assert unwanted not in house
+    photos = [("Lalibela (Someone, CC BY-SA 4.0)", "https://commons.wikimedia.org/wiki/File:L.jpg"),
+              ("Film — TMDB stills", "https://www.themoviedb.org/movie/1")]
+    stills = description("Addis Coffee Hour", "ethiopian", "Study", 3600, plans, chapters, photos, "stills")
+    assert stills.strip().split("\n\n")[-1] == "Photos (Wikimedia Commons): Lalibela (Someone, CC BY-SA 4.0)"
+    soundtrack = describe("Interstellar (2014)", 3600, "album", "Hans Zimmer", chapters, [], [("Track", "u")], [])
+    assert "Audio sources" not in soundtrack and "respective owners" not in soundtrack
+    assert len(soundtrack.strip().split("\n\n")) == 3

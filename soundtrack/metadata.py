@@ -108,17 +108,10 @@ def describe(title, seconds, style, composer, chapter_list, cues, credits, visua
         shape = "The edit moves through quieter passages, fuller arrangements and a final resolution."
     if visual_credits:
         shape += " The picture is a continuous reel of scenes from the film."
+    # Only the opening paragraph, the chapters and the hashtags; sources stay in manifest.json.
     blocks = [f"{opening} {shape}"]
     if chapter_list:
-        heading = "Tracklist" if style == "album" else "Chapters"
-        blocks.append(heading + "\n" + "\n".join(f"{timestamp(start)} {label}" for start, label in chapter_list))
-    if style == "mix" and cues:
-        blocks.append("Featured cues\n" + "\n".join(f"{timestamp(start)} {label}" for start, label in cues))
-    blocks.append("Audio sources\n" + "\n".join(f"{name} — {link}" if link else name for name, link in credits))
-    if visual_credits:
-        blocks.append("Visual sources\n" + "\n".join(
-            f"{name} — {link}" if link else name for name, link in visual_credits))
-    blocks.append("Independent mix. All music and footage belong to their respective owners.")
+        blocks.append("\n".join(f"{timestamp(start)} {label}" for start, label in chapter_list))
     hashtags = [tag for tag in (hashtag(title), hashtag(composer) if composer else "") if tag]
     blocks.append(" ".join(hashtags + ["#Soundtrack", "#FilmScore", "#CinematicMusic"]))
     return "\n\n".join(blocks) + "\n"
