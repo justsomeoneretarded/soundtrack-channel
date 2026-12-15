@@ -18,14 +18,17 @@ class Call:
 
 
 class FakeInsert:
+    count = 0
+
     def next_chunk(self, num_retries=0):
-        return None, {"id": "abcdefghijk"}
+        FakeInsert.count += 1
+        return None, {"id": "abcdefghijk" if FakeInsert.count == 1 else f"video{FakeInsert.count:06d}"}
 
 
 class FakeYouTube:
     def __init__(self, videos=(), channel=CHANNEL):
         self.videos_on_channel, self.channel, self.inserted, self.thumbnail = list(videos), channel, None, None
-        self.playlists_on_channel, self.playlist_items = [], []
+        self.playlists_on_channel, self.playlist_items, self.refuse_inserts = [], [], 0
 
     def channels(self):
         fake = self
@@ -63,10 +66,16 @@ class FakeYouTube:
         fake = self
 
         class Items:
-            def list(self, **_):
+            def list(self, playlistId=None, videoId=None, **_):
+                if videoId:
+                    return Call({"items": [{"id": "x"} for item in fake.playlist_items
+                                           if item["resourceId"]["videoId"] == videoId and item["playlistId"] == playlistId]})
                 return Call({"items": [{"contentDetails": {"videoId": v["id"]}} for v in fake.videos_on_channel]})
 
             def insert(self, part, body):
+                if fake.refuse_inserts:
+                    fake.refuse_inserts -= 1
+                    raise RuntimeError("not ready")
                 fake.playlist_items.append(body["snippet"])
                 return Call({})
         return Items()
@@ -79,6 +88,12 @@ class FakeYouTube:
                 fake.thumbnail = videoId
                 return Call({})
         return Thumbnails()
+
+
+@pytest.fixture(autouse=True)
+def fresh_ids(monkeypatch):
+    FakeInsert.count = 0
+    monkeypatch.setattr(yt.time, "sleep", lambda seconds: None)
 
 
 @pytest.fixture
@@ -153,3 +168,15 @@ def test_playlist_is_found_or_created(kit):
     service.videos_on_channel = []
     yt.upload(kit, service, CHANNEL, "8", now=NOON, hours=(14,), playlist_name="deep focus house mixes")
     assert len(service.playlists_on_channel) == 1 and len(service.playlist_items) == 2  # Reused, not duplicated.
+
+
+def test_playlist_add_retries_and_reruns_complete_it(kit, monkeypatch):
+    monkeypatch.setattr(yt.time, "sleep", lambda seconds: None)
+    service = FakeYouTube()
+    service.refuse_inserts = 2  # A brand-new playlist refuses items for a moment.
+    receipt = yt.upload(kit, service, CHANNEL, "9", now=NOON, hours=(14,), playlist_name="Deep Focus House Mixes")
+    assert receipt["playlist"] == "Deep Focus House Mixes" and len(service.playlist_items) == 1
+    # A re-run of an uploaded video adds it to the playlist only if it is missing.
+    service.videos_on_channel = [{"id": "abcdefghijk", "snippet": {"tags": ["soundtrack-run-9"]}, "status": {}}]
+    again = yt.upload(kit, service, CHANNEL, "9", now=NOON, hours=(14,), playlist_name="Deep Focus House Mixes")
+    assert again["status"] == "already_uploaded" and len(service.playlist_items) == 1

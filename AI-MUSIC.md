@@ -6,7 +6,7 @@ Three workflows make original instrumental mixes with [ACE-Step 1.5](https://git
 | --- | --- | --- |
 | **Render original AI music** | Cinematic instrumental, or your own mood | A slowly moving slideshow of real photos (default), or a film-scene reel |
 | **Render Ethiopian-inspired AI music** | Ethio-jazz across the four qenet (Tizita, Bati, Ambassel, Anchihoye) | Ethiopian photography with slow pans, zooms and dissolves |
-| **Render house music with motivational text** | Instrumental deep house, shaped like a DJ set | Calm messages over a drifting colour field |
+| **Render house music with motivational text** | Instrumental deep house, shaped like a DJ set | Big motivational messages over a drifting colour field |
 
 Every run produces:
 
@@ -60,7 +60,7 @@ Each cue is checked as soon as it is generated:
 
 A cue that fails the beat or variety check is generated once more, if the job has time left, and the better of the two is kept. A failed generation is retried once with a new seed.
 
-The finished mix follows the cue plan's order (its energy arc and key path), joins cues with crossfades (beat-matched for rhythmic purposes), and is mastered with a single gain to YouTube's −14 LUFS reference, or quieter for sleep, meditation, reading and relaxation. A limiter running at four times the sample rate catches peaks between samples, so AAC encoding does not clip. `audio-quality.json` lists every cue's key, tempo, lead and variety, the hour's spread of keys and instruments, and any warnings.
+The finished mix follows the cue plan's order (its energy arc and key path), joins cues with crossfades (beat-matched for rhythmic purposes), and is mastered with a single gain to YouTube's −14 LUFS reference, or quieter for sleep, meditation, reading and relaxation. A limiter running at four times the sample rate catches peaks between samples, and audio is encoded at 384 kbps (YouTube's recommended stereo rate) because FFmpeg's AAC encoder at 192 kbps pushed bass-heavy mixes several dB past the limiter. The encoded file is only turned down if it would clip. `audio-quality.json` lists every cue's key, tempo, lead and variety, the hour's spread of keys and instruments, and any warnings.
 
 ## Keep each generation fresh
 
@@ -96,7 +96,7 @@ python -m scripts.ai_music --history ai-history --title "City After Midnight" \
 
 - **Ethiopian**: seven reviewed photographs in `scripts/assets/ethiopian`, plus up to 20 freely licensed landscape photos found on Wikimedia Commons for each run (coffee ceremony, Lalibela, Simien Mountains, Gondar, Lake Tana and more). Maps, flags, scans, blurry or flat images are skipped, and every photo is credited. The thumbnails use only the reviewed photos.
 - **Stills**: TMDB stills are used only when TMDB finds the exact work named in the title; otherwise the title (or `image_query`) is searched on Wikimedia Commons.
-- **House**: thumbnails are original artwork (a colour field, a glow, rings, bars or waves, and a headline for the purpose). The video shows up to 60 different messages, about one a minute, fading in and out over a slowly drifting background.
+- **House**: thumbnails are original artwork: a colour field with faint rings or waves, a headline for the purpose as large as the frame allows (the last word or line in gold), and "House music · for deep focus" small at the bottom. The video shows up to 60 motivational messages in heavy capitals that run edge to edge, about one a minute, following the hour from "Start now" to "Finish what you started". Workout, running and walking mixes use a training set instead.
 
 Film stills and footage can still receive copyright claims. Photos from Commons are reusable under their licenses when credited, which the description does.
 

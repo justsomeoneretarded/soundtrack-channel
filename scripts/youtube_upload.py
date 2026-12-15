@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.force-ssl"]
 # 17:00 Ethiopia time (EAT, UTC+3) every day; set YOUTUBE_PUBLISH_HOURS_UTC to change, e.g. "14" or "6,14".
@@ -144,7 +145,9 @@ def upload(kit, service, channel, run_id, now=None, hours=None, playlist_name=""
     for video in recent:
         if marker in (video.get("snippet", {}).get("tags") or []):
             print(f"Already uploaded by this run: https://youtu.be/{video['id']}", flush=True)
-            return {"status": "already_uploaded", "video_id": video["id"], "url": f"https://youtu.be/{video['id']}"}
+            # A re-run still finishes what the first one missed, such as the playlist.
+            return {"status": "already_uploaded", "video_id": video["id"], "url": f"https://youtu.be/{video['id']}",
+                    "playlist": _playlist(service, video["id"], playlist_name)}
     taken = set()
     for video in recent:
         when = video.get("status", {}).get("publishAt")
@@ -181,18 +184,37 @@ def upload(kit, service, channel, run_id, now=None, hours=None, playlist_name=""
         receipt["thumbnail"] = True
     except Exception as error:  # The video is scheduled either way; the thumbnail can be set in Studio.
         print(f"::warning::The thumbnail could not be set ({type(error).__name__}); set it in YouTube Studio.")
-    receipt["playlist"] = None
-    if playlist_name:
-        try:
-            add_to_playlist(service, video_id, playlist_name)
-            receipt["playlist"] = playlist_name
-        except Exception as error:  # Likewise: the video is safe, the playlist can be fixed in Studio.
-            print(f"::warning::Could not add the video to {playlist_name!r} ({type(error).__name__}).")
+    receipt["playlist"] = _playlist(service, video_id, playlist_name)
     return receipt
 
 
-def add_to_playlist(service, video_id, name):
-    """Add the video to the channel's playlist called `name`, creating it (public) if needed."""
+def _playlist(service, video_id, name):
+    """Add to the playlist; a failure only warns, because the video itself is safe."""
+    if not name:
+        return None
+    try:
+        add_to_playlist(service, video_id, name)
+        return name
+    except Exception as error:
+        message = str(error) if isinstance(error, UploadError) else f"Could not add the video to {name!r} ({_reason(error)})"
+        print(f"::warning::{message}. Add it in YouTube Studio, or run this upload again.", flush=True)
+        return None
+
+
+def _reason(error):
+    """YouTube's short error reason (e.g. playlistNotFound), which is safe to log."""
+    try:
+        return json.loads(error.content)["error"]["errors"][0]["reason"]
+    except Exception:
+        return type(error).__name__
+
+
+def add_to_playlist(service, video_id, name, wait=None):
+    """Make sure the video is in the channel's playlist called `name`, creating it if needed.
+
+    A playlist made seconds earlier can refuse new items for a moment, so adding retries.
+    """
+    wait = wait or time.sleep
     playlist, token = None, None
     while playlist is None:
         page = service.playlists().list(part="id,snippet", mine=True, maxResults=50,
@@ -208,14 +230,27 @@ def add_to_playlist(service, video_id, name):
             "status": {"privacyStatus": "public"}}).execute(num_retries=3)
         playlist = created["id"]
         print(f"Created the playlist {name!r}.", flush=True)
-    service.playlistItems().insert(part="snippet", body={"snippet": {
-        "playlistId": playlist, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute(num_retries=3)
-    return playlist
+        wait(10)
+    else:
+        present = service.playlistItems().list(part="id", playlistId=playlist, videoId=video_id,
+                                               maxResults=1).execute(num_retries=3).get("items", [])
+        if present:
+            return playlist
+    for attempt in range(4):
+        try:
+            service.playlistItems().insert(part="snippet", body={"snippet": {
+                "playlistId": playlist, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
+            return playlist
+        except Exception as error:
+            if attempt == 3:
+                raise UploadError(f"YouTube would not add the video to {name!r} ({_reason(error)})") from None
+            wait(10 * (attempt + 1))
 
 
 def summary(receipt):
     if receipt["status"] == "already_uploaded":
-        return f"### YouTube\n\nAlready uploaded by this run: {receipt['url']}\n"
+        return (f"### YouTube\n\nAlready uploaded by this run: {receipt['url']}\n"
+                f"- **Playlist:** {receipt.get('playlist') or 'none'}\n")
     when = datetime.fromisoformat(receipt["publish_at"].replace("Z", "+00:00"))
     eat = when.astimezone(timezone(timedelta(hours=3)))
     return (f"### YouTube\n\n- **Video:** {receipt['url']}\n- **Title:** {receipt['title']}\n"
