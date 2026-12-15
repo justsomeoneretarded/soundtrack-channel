@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from soundtrack.common import FFMPEG, HEIGHT, WIDTH
-from soundtrack.thumbnails import display_font, _fit as fit_display
+from soundtrack.thumbnails import display_font
 from soundtrack.visuals import typeface, write_timeline
 
 FPS = 24
@@ -183,28 +183,59 @@ def _wrap(text, face, width):
     return lines
 
 
-def message_card(message, label="", size=(WIDTH, HEIGHT)):
-    """A centred message with a soft shadow, and a small tracked label near the bottom."""
+def _splits(words, lines):
+    """Every way to break `words` into `lines` non-empty lines, in order."""
+    if lines == 1:
+        yield [" ".join(words)]
+        return
+    for cut in range(1, len(words) - lines + 2):
+        for rest in _splits(words[cut:], lines - 1):
+            yield [" ".join(words[:cut]), *rest]
+
+
+def big_layout(text, font, width, height, max_lines=3, leading=1.02, largest=240, smallest=40):
+    """The line breaks and size that make `text` as large as possible inside width x height.
+
+    font(size) returns a font. Tries one to `max_lines` lines and every break between words,
+    so a short message runs edge to edge in one line and a longer one stacks in two or three.
+    """
+    words, best = text.split(), None
+    for count in range(1, min(max_lines, len(words)) + 1):
+        for lines in _splits(words, count):
+            probe = font(100)
+            widest = max(probe.getlength(line) for line in lines)
+            size = min(largest, int(100 * width / max(widest, 1)), int(height / (count * leading)))
+            # Each extra line must win clearly, so short messages stay on one wide line.
+            score = size * 0.85 ** (count - 1)
+            if best is None or score > best[0]:
+                best = (score, size, lines)
+    _, size, lines = best
+    return font(max(smallest, size)), lines
+
+
+ACCENT = (255, 196, 84)
+
+
+def message_card(message, label="", size=(WIDTH, HEIGHT), accent=ACCENT):
+    """The message as large as the screen allows, in heavy capitals with the last line in
+    the accent colour, a soft shadow, and the mix's title small at the bottom."""
     width, height = size
     layer = Image.new("RGBA", size)
     draw = ImageDraw.Draw(layer)
-    for points in range(64, 33, -2):
-        face = typeface("Medium", points)
-        lines = _wrap(message, face, width * 0.72)
-        if len(lines) <= 2:
-            break
-    line_height = face.size * 1.25
-    y = (height - line_height * len(lines)) / 2
-    for line in lines:
-        draw.text((width / 2, y + line_height / 2), line, fill=(*INK, 255), font=face, anchor="mm")
-        y += line_height
+    # A short height budget pushes the text into fewer, wider lines that run edge to edge.
+    face, lines = big_layout(message.upper(), lambda points: typeface("Black", points),
+                             width * 0.92, height * 0.56, largest=270)
+    line_height = face.size * 1.02
+    top = (height - line_height * len(lines)) / 2 - height * 0.03
+    for index, line in enumerate(lines):
+        color = accent if len(lines) > 1 and index == len(lines) - 1 else INK
+        draw.text((width / 2, top + line_height * (index + 0.5)), line, fill=(*color, 255), font=face, anchor="mm")
     if label:
-        small = typeface("Regular", 15)
-        text = " ".join(label.upper())
-        draw.text((width / 2, height * 0.9), text, fill=(*INK, 150), font=small, anchor="mm")
-    alpha = layer.getchannel("A").filter(ImageFilter.GaussianBlur(14))
+        small = typeface("SemiBold", 17)
+        draw.text((width / 2, height * 0.92), " ".join(label.upper()), fill=(*INK, 140), font=small, anchor="mm")
+    alpha = layer.getchannel("A").filter(ImageFilter.GaussianBlur(18))
     shadow = Image.new("RGBA", size, (0, 0, 0, 0))
-    shadow.putalpha(alpha.point(lambda value: int(value * 0.45)))
+    shadow.putalpha(alpha.point(lambda value: int(value * 0.6)))
     return Image.alpha_composite(shadow, layer)
 
 
@@ -279,7 +310,7 @@ def art_thumbnails(out, headlines, subline, seed=0, count=10, palettes=None):
     rng = random.Random(seed)
     palettes = list(palettes or PALETTES)
     rng.shuffle(palettes)
-    motifs = ["rings", "bars", "waves"]
+    motifs = ["rings", "waves"]  # Bars ran into the bottom line of text.
     paths = []
     for index in range(count):
         top, bottom, glow_a, glow_b = PALETTES[palettes[index % len(palettes)]]
@@ -292,27 +323,44 @@ def art_thumbnails(out, headlines, subline, seed=0, count=10, palettes=None):
         image = Image.fromarray(np.uint8(np.clip(pixels, 0, 255))).convert("RGBA")
         art = Image.new("RGBA", size)
         accent = tuple(min(255, int(channel * 1.25 + 30)) for channel in glow_a)
+        accent_ink = ACCENT
         _motif(ImageDraw.Draw(art), motifs[(index + seed) % len(motifs)], rng, accent, size)
-        image = Image.alpha_composite(image, art.filter(ImageFilter.GaussianBlur(0.6)))
+        # The shapes stay in the background so the headline carries the thumbnail.
+        faded = art.copy()
+        faded.putalpha(art.getchannel("A").point(lambda value: int(value * 0.55)))
+        image = Image.alpha_composite(image, faded.filter(ImageFilter.GaussianBlur(1.2)))
         words = headlines[index % len(headlines)].upper()
         lettering = Image.new("RGBA", size)
         draw = ImageDraw.Draw(lettering)
-        head = fit_display("serif", words, size[0] * 0.56, 108, 54, 0.03)
-        lines = _wrap(words, head, size[0] * 0.56)
-        if len(lines) > 2:
-            head = fit_display("serif", words, size[0] * 0.9, 80, 40, 0.03)
-            lines = _wrap(words, head, size[0] * 0.56)
-        x, y = 80, size[1] * 0.4 - len(lines) * head.size * 0.6
-        for line in lines:
-            draw.text((x, y), line, font=head, fill=(250, 248, 240, 255))
-            y += head.size * 1.08
-        sub = display_font("geometric", 30, "Regular")
+        # As large as the frame allows: up to two lines across nearly the full width.
+        face, lines = big_layout(words, lambda points: typeface("Black", points), size[0] * 0.9,
+                                 size[1] * 0.62, max_lines=2, largest=330)
+        line_height = face.size * 1.0
+        top = size[1] * 0.45 - line_height * len(lines) / 2
+        ink = (250, 248, 240, 255)
+        for number, line in enumerate(lines):
+            middle = top + line_height * (number + 0.5)
+            if len(lines) > 1:
+                color = (*accent_ink, 255) if number == len(lines) - 1 else ink
+                draw.text((size[0] / 2, middle), line, font=face, fill=color, anchor="mm")
+            elif " " in line:
+                # One line: the last word takes the accent, like the second line elsewhere.
+                head, last = line.rsplit(" ", 1)
+                left = size[0] / 2 - face.getlength(line) / 2
+                draw.text((left, middle), head + " ", font=face, fill=ink, anchor="lm")
+                draw.text((left + face.getlength(head + " "), middle), last, font=face,
+                          fill=(*accent_ink, 255), anchor="lm")
+            else:
+                draw.text((size[0] / 2, middle), line, font=face, fill=(*accent_ink, 255), anchor="mm")
+        # The genre line sits small at the bottom.
+        sub = display_font("geometric", 30, "SemiBold")
         sub_text = " ".join(subline.upper())
-        draw.line((x, y + 26, x + 48, y + 26), fill=(*accent, 230), width=3)
-        draw.text((x, y + 44), sub_text, font=sub, fill=(250, 248, 240, 215))
-        halo = lettering.getchannel("A").filter(ImageFilter.GaussianBlur(16))
+        draw.text((size[0] / 2, size[1] * 0.9), sub_text, font=sub, fill=(250, 248, 240, 220), anchor="mm")
+        rule = size[1] * 0.9 - 30
+        draw.line((size[0] / 2 - 40, rule, size[0] / 2 + 40, rule), fill=(*accent_ink, 230), width=3)
+        halo = lettering.getchannel("A").filter(ImageFilter.GaussianBlur(22))
         shadow = Image.new("RGBA", size, (0, 0, 0, 0))
-        shadow.putalpha(halo.point(lambda value: int(value * 0.55)))
+        shadow.putalpha(halo.point(lambda value: int(value * 0.7)))
         image = Image.alpha_composite(Image.alpha_composite(image, shadow), lettering).convert("RGB")
         path = out / ("thumbnail.jpg" if index == 0 else f"thumbnail-{index + 1}.jpg")
         image.save(path, quality=94)

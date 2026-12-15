@@ -6,33 +6,51 @@ from soundtrack.tmdb import lookup
 from scripts.ai_copy import FOR
 from scripts.ai_motion import art_thumbnails, gradient_loop, message_timeline
 
-# Short, plain prompts. A long session moves through all of them in order, so none repeats.
+# Short, punchy lines in the order an hour of work feels: commit, settle in, push through
+# the middle, finish strong, rest. A one-hour mix shows every line once, about one a minute.
 MESSAGES = (
-    "Pick one thing and start.", "Give this task your full attention.", "Let the other tabs wait.",
-    "Give yourself a few quiet minutes.", "Find a rhythm you can keep.", "Finish the task in front of you.",
-    "Take a breath. Find your pace.", "Stay with the next small step.", "Give the hard part another try.",
-    "Set distractions aside.", "Return to what matters.", "Carry that focus into the next task.",
-    "Choose the smallest useful next step.", "Make your workspace quieter.",
-    "Give the next ten minutes to one task.", "Save the next idea for later.", "Let the beat carry the pace.",
-    "Work through one loose end.", "Pause before switching tasks.", "Keep your hands on the job at hand.",
-    "Return to the last thing you were doing.", "Notice when your attention drifts.",
-    "Finish the sentence before starting another.", "Leave room to think.",
-    "Write down a distraction instead of following it.", "Stay with the problem a little longer.",
-    "You only need to take the next step.", "Check the work in front of you.",
-    "Keep the part that works and move on.", "Slow down before you speed up.",
-    "Build a little more than you planned.", "Put one unfinished thing in order.",
-    "Drink some water. Then keep going.", "Close what you don't need.", "Progress, not perfection.",
-    "One clear hour beats a scattered day.", "Do the next thing well.", "Momentum starts small.",
-    "The draft can be rough.", "Make it work, then make it better.", "Steady beats fast.",
-    "You've done harder things.", "Name the next step out loud.", "Trust the routine.",
-    "Clear the small stuff, then go deep.", "Hold the thought. Finish this first.",
-    "Good work takes the time it takes.", "Relax your shoulders.", "Stay curious about the problem.",
-    "Every minute here counts.", "Halfway there. Keep the pace.", "Look at how far you've come.",
-    "Tidy one thing before you stop.", "Make the final minutes count.",
-    "Leave yourself a clear next step.", "Give the last task the same care as the first.",
-    "Take stock of what you finished.", "Stretch. Breathe. Last push.", "Wrap up one thing completely.",
-    "Well done. Rest is part of the work.",
+    # Start: commit to the hour.
+    "This hour belongs to you.", "Start now. Not later.", "Phone down. Mind on.",
+    "One task. Full attention.", "Make today count.", "Show up for yourself.",
+    "Your future is built in hours like this one.", "Nobody is coming to do it for you.",
+    "Small steps. Every single day.", "Focus is your superpower.",
+    # Settle in: build the habit.
+    "Consistency beats motivation.", "Discipline is doing it anyway.", "Do it tired. Do it anyway.",
+    "Quiet the noise. Do the work.", "Progress over perfection.", "Every expert was once a beginner.",
+    "Hard work compounds.", "Be better than yesterday.", "No shortcuts. Just work.",
+    "Your effort today is your result tomorrow.", "Win the hour. Win the day.",
+    # The middle: push through.
+    "Stay locked in.", "Push through the resistance.", "Great things take time. Keep going.",
+    "You are closer than you think.", "Bet on yourself.", "Effort is never wasted.",
+    "Prove yourself right.", "Stay patient. Stay consistent.", "Doubt quits. You don't.",
+    "Build the life you keep imagining.", "Pressure makes diamonds.",
+    "Focus on the next step.", "Make progress you can be proud of.", "Keep the momentum.",
+    "You didn't come this far to stop.", "Halfway there. Don't slow down.",
+    "This is where most people quit. Not you.", "Discomfort means growth.",
+    "Your future self is watching.",
+    # Finish strong.
+    "Strong finish starts now.", "One more push.", "Finish what you started.",
+    "Champions are made when no one is watching.", "Stay hungry. Stay focused.",
+    "Almost there. Stay locked in.", "Leave nothing unfinished.", "Earn your rest.",
+    "Last stretch. Give it everything.", "Make the final minutes count.",
+    "Every minute counted.", "You kept your promise to yourself.",
+    # Rest.
+    "You showed up. That's what matters.", "Proud of the work you put in.",
+    "Discipline today. Freedom tomorrow.", "Rest well. Come back stronger.",
+    "Same time tomorrow?", "The work is done. Well done.",
+    "Tomorrow, we go again.", "Keep building.",
 )
+TRAINING = (
+    "Warm up. Lock in.", "Your body can. Convince your mind.", "Start strong.",
+    "Earn it today.", "No excuses. Just reps.", "Breathe. Focus. Go.", "Find your rhythm.",
+    "Stronger than yesterday.", "Sweat now. Shine later.", "Every rep counts.",
+    "Pain is temporary. Pride lasts.", "Push the pace.", "Don't stop now.",
+    "Discipline over comfort.", "You are built for this.", "Halfway. Keep moving.",
+    "Dig deeper.", "One more round.", "Stay hard. Stay focused.", "Run your own race.",
+    "Make the last part your best part.", "Leave it all here.", "Finish strong.",
+    "Last push. Everything you have.", "You did the work.", "Recover. Come back stronger.",
+)
+TRAINING_PURPOSES = {"Workout", "Running", "Walking"}
 HEADLINES = {
     "Work / Focus": ("Deep Focus", "Lock In", "Deep Work", "One Task", "Flow State", "No Distractions",
                      "Back To Work", "Stay Focused", "Build Mode", "Head Down"),
@@ -49,16 +67,17 @@ PALETTE = {"Workout": "amber", "Running": "amber", "Sleeping": "midnight", "Medi
            "Study": "midnight", "Relaxation": "forest"}
 
 
-def session_messages(seconds):
+def session_messages(seconds, purpose="Work / Focus"):
     """Enough distinct messages for roughly one per minute, never repeating within a video."""
+    pool = TRAINING if purpose in TRAINING_PURPOSES else MESSAGES
     if seconds <= 60:
-        return list(MESSAGES[:3])
-    count = max(4, min(len(MESSAGES), round(seconds / 60)))
-    if count == len(MESSAGES):
-        return list(MESSAGES)
+        return list(pool[:3])
+    count = max(4, min(len(pool), round(seconds / 60)))
+    if count == len(pool):
+        return list(pool)
     # Spread the picks through the list so the session still opens, builds and closes.
-    step = (len(MESSAGES) - 1) / (count - 1)
-    return [MESSAGES[round(index * step)] for index in range(count)]
+    step = (len(pool) - 1) / (count - 1)
+    return [pool[round(index * step)] for index in range(count)]
 
 
 def text_presentation(title, purpose, output, scratch, seconds, seed, thumbnail_movie=""):
@@ -79,7 +98,7 @@ def text_presentation(title, purpose, output, scratch, seconds, seed, thumbnail_
     if not thumbnails:
         thumbnails = art_thumbnails(output, headlines, f"House music · for {FOR.get(purpose, 'listening').lower()}", seed)
     background = gradient_loop(scratch / "background", seconds, PALETTE.get(purpose, "teal"))
-    overlay = message_timeline(session_messages(seconds), seconds, scratch / "messages", label=title)
+    overlay = message_timeline(session_messages(seconds, purpose), seconds, scratch / "messages", label=title)
     return background, overlay, credits, thumbnails
 
 

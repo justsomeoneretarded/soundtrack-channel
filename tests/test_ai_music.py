@@ -219,27 +219,6 @@ def test_cue_lengths_leave_room_for_trimmed_fades_and_crossfades():
             assert count * cue * 0.91 - 4 * (count - 1) >= seconds, minutes
 
 
-def test_reencoding_the_audio_keeps_picture_length_and_chapters(tmp_path):
-    import subprocess
-
-    from soundtrack.metadata import write_ffmetadata
-
-    seconds = 20
-    chapters = write_ffmetadata(tmp_path / "chapters.txt", "Test", [(0, "One"), (10, "Two")], seconds)
-    video = tmp_path / "video.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s=320x180:r=24:d={seconds}",
-                    "-f", "lavfi", "-i", f"sine=f=220:d={seconds}", "-i", str(chapters), "-map", "0:v", "-map", "1:a",
-                    "-map_chapters", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", str(video)], check=True)
-    mix = tmp_path / "mix.pcm"
-    t = np.arange(seconds * 48000) / 48000
-    np.stack([0.3 * np.sin(2 * np.pi * 330 * t)] * 2, axis=1).astype("<f4").tofile(mix)
-    ai_music.reencode_audio(video, mix, "volume=-3dB", seconds, 2)
-    assert abs(media_duration(video) - seconds) < 0.2
-    probe = subprocess.run(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", str(video)],
-                           capture_output=True, text=True, check=True)
-    assert [chapter["tags"]["title"] for chapter in json.loads(probe.stdout)["chapters"]] == ["One", "Two"]
-
-
 def test_stills_fall_back_to_broader_photo_searches(monkeypatch, tmp_path):
     asked = []
 

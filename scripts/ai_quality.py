@@ -11,7 +11,9 @@ from scripts.ai_plan import CALM, PACE
 LOUDNESS = {"Sleeping": -20, "Meditation": -18, "Reading": -16, "Relaxation": -16,
             "Study": -14, "Work / Focus": -14}
 TARGET_LUFS = -14  # YouTube's playback reference; anything louder is turned down and loses dynamics.
-PEAK_LIMIT = -1.0
+# The encoded file only needs to stay clear of clipping: YouTube decodes and re-encodes every
+# upload. Holding it to -1 dBTP forced bass-heavy mixes 2-3 dB under the loudness target.
+PEAK_LIMIT = -0.1
 
 
 def decoded_audio(path, rate=6000):
@@ -226,11 +228,6 @@ def loudness(path):
     if not np.isfinite(integrated) or not np.isfinite(peak):
         raise RuntimeError("Final export contains no measurable audio")
     return integrated, peak
-
-
-def encoded_overshoot(path):
-    """How far the encoded audio's true peak is above the limit, in dB (0 when it is within)."""
-    return max(0.0, loudness(path)[1] - PEAK_LIMIT)
 
 
 def protect_peaks(path):
