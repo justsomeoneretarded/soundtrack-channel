@@ -61,10 +61,31 @@ HEADLINES = {
     "Running": ("Keep Running", "Run Free", "Pace Up", "Long Run", "Stay Moving", "Run Mode",
                 "Go Further", "Mile After Mile", "Run Strong", "Find Your Pace"),
 }
+HEADLINES.update({
+    "Sleeping": ("Sleep Well", "Deep Sleep", "Rest Now", "Let Go", "Quiet Night", "Drift Off",
+                 "Calm Mind", "Slow Down", "Good Night", "Breathe Out"),
+    "Reading": ("Reading Hour", "One More Chapter", "Get Lost", "Quiet Pages", "Read Deep",
+                "Slow Reading", "Story Time", "Calm Focus", "Book Night", "Turn The Page"),
+    "Relaxation": ("Unwind", "Breathe", "Slow Down", "Let Go", "Calm Down", "Peace Of Mind",
+                   "Easy Evening", "Reset", "Take A Break", "Soft Hours"),
+    "Meditation": ("Be Still", "Breathe In", "Inner Peace", "Quiet Mind", "Let Go", "Stillness",
+                   "Present Moment", "Calm Within", "Just Breathe", "Slow Down"),
+    "Gaming": ("Game On", "Level Up", "Boss Fight", "Final Quest", "Epic Mode", "Player One",
+               "Next Level", "Victory", "One More Run", "Legend Mode"),
+    "General listening": ("Cinematic", "Epic Hour", "Golden Hour", "Night Drive", "Dream Big",
+                          "Main Character", "Into The Sky", "Feel It", "Wonder", "Escape"),
+})
 DEFAULT_HEADLINES = ("Deep Focus", "Lock In", "Find Your Flow", "Stay Present", "Tune Out",
                      "Night Drive", "After Hours", "Late Night Work", "In The Zone", "Keep Going")
 PALETTE = {"Workout": "amber", "Running": "amber", "Sleeping": "midnight", "Meditation": "forest",
            "Study": "midnight", "Relaxation": "forest"}
+
+
+def headlines_for(purpose, seed):
+    """Ten thumbnail headlines for the purpose, in an order set by the seed."""
+    headlines = list(HEADLINES.get(purpose, DEFAULT_HEADLINES))
+    random.Random(seed).shuffle(headlines)
+    return headlines
 
 
 def session_messages(seconds, purpose="Work / Focus"):

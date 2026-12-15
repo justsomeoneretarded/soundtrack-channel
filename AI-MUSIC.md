@@ -96,6 +96,7 @@ python -m scripts.ai_music --history ai-history --title "City After Midnight" \
 
 - **Ethiopian**: seven reviewed photographs in `scripts/assets/ethiopian`, plus up to 20 freely licensed landscape photos found on Wikimedia Commons for each run (coffee ceremony, Lalibela, Simien Mountains, Gondar, Lake Tana and more). Maps, flags, scans, blurry or flat images are skipped, and every photo is credited. The thumbnails use only the reviewed photos.
 - **Stills**: TMDB stills are used only when TMDB finds the exact work named in the title; otherwise the title (or `image_query`) is searched on Wikimedia Commons.
+- **Cinematic stills**: thumbnails use the house style over the mix's own photos: a huge purpose headline (the last word or line in gold) and "Cinematic music · for studying" small at the bottom. Titles lead with "City After Midnight — Cinematic Music to Study (1 Hour)".
 - **House**: thumbnails are original artwork: a colour field with faint rings or waves, a headline for the purpose as large as the frame allows (the last word or line in gold), and "House music · for deep focus" small at the bottom. The video shows up to 60 motivational messages in heavy capitals that run edge to edge, about one a minute, following the hour from "Start now" to "Finish what you started". Workout, running and walking mixes use a training set instead.
 
 Film stills and footage can still receive copyright claims. Photos from Commons are reusable under their licenses when credited, which the description does.

@@ -28,6 +28,11 @@ NOUN = {
     "Sleeping": "Sleep", "Running": "Running", "Workout": "Workout", "Relaxation": "Relaxing",
     "Meditation": "Meditation", "Reading": "Reading", "Gaming": "Gaming",
 }
+TO = {
+    "Study": "Study", "Work / Focus": "Focus", "Reading": "Read", "Relaxation": "Relax",
+    "Sleeping": "Sleep", "Meditation": "Meditate", "Gaming": "Game", "Walking": "Walk",
+    "Running": "Run", "Workout": "Train", "General listening": "Dream",
+}
 GENRE = {"general": "Cinematic Music", "ethiopian": "Ethio-Jazz", "house": "House Music"}
 HASHTAGS = {"general": ["#CinematicMusic", "#InstrumentalMusic", "#AIMusic"],
             "ethiopian": ["#EthioJazz", "#Tizita", "#EthiopianMusic", "#AIMusic"],
@@ -79,42 +84,37 @@ def title_options(title, profile, purpose, seconds, plans, seed=0):
             else f"{title} | Original {genre} | {length}",
             f"{title} | {genre} Mix to {verb} | {length}",
         ]
-    if profile == "house":
-        # The channel's chosen style leads: "Late Night Build — Deep House Mix to Focus (1 Hour)".
-        options.insert(0, f"{title} — Deep House Mix to {verb} ({length})")
-        return list(dict.fromkeys(_fit(option) for option in options))[:5]
-    options = list(dict.fromkeys(_fit(option) for option in options))
-    first = seed % len(options)
-    return options[first:] + options[:first]
+    # Every channel leads with the house style: "Late Night Build — Deep House Mix to Focus
+    # (1 Hour)", "City After Midnight — Cinematic Music to Study (1 Hour)".
+    lead = {"house": "Deep House Mix", "general": "Cinematic Music", "ethiopian": "Ethio-Jazz"}[profile]
+    action = verb if profile == "house" else TO.get(purpose, verb)
+    options.insert(0, f"{title} — {lead} to {action} ({length})")
+    return list(dict.fromkeys(_fit(option) for option in options))[:5]
 
 
 def description(title, profile, purpose, seconds, plans, chapter_list, visual_credits, imagery, mood=""):
+    """Only what viewers need: one opening paragraph, the chapters and the hashtags.
+
+    Freely licensed photos (Wikimedia Commons) must credit their photographers, so those
+    videos end with one short credit line; nothing else is added.
+    """
     leads = _instruments(plans, 4)
     sound = ", ".join(leads[:-1]) + f" and {leads[-1]}" if len(leads) > 1 else (leads[0] if leads else "")
-    keys = sorted({plan["key"] for plan in plans})
-    bpms = [plan["bpm"] for plan in plans if plan.get("bpm")]
-    lines = [f"{length_words(seconds)} of original {GENRE[profile].lower()} {USE.get(purpose, '')}."]
+    opening = f"{length_words(seconds)} of original {GENRE[profile].lower()} {USE.get(purpose, '')}."
     if sound:
         shape = ("It moves from a quiet opening to a fuller middle and settles again at the end."
                  if len(plans) > 2 else "")
-        lines[0] += f" The lead passes between {sound}. {shape}".rstrip()
-    if mood:
-        lines.append(f"Mood: {mood}.")
+        opening += f" The lead passes between {sound}. {shape}".rstrip()
+    blocks = [opening]
     if chapter_list:
-        lines.append("Chapters\n" + "\n".join(f"{timestamp(start)} {label}" for start, label in chapter_list))
-    details = [f"Keys: {', '.join(keys)}." if keys else "",
-               f"Tempo: {min(bpms)}–{max(bpms)} BPM." if bpms and min(bpms) != max(bpms)
-               else f"Tempo: {bpms[0]} BPM." if bpms else ""]
-    lines.append("About the music\nEvery cue was generated for this video with ACE-Step, an open-source "
-                 "AI music model, from a written plan for its instruments, key, tempo and sections, then "
-                 f"arranged into one continuous mix. No cue repeats across the channel. {' '.join(d for d in details if d)}"
-                 .rstrip())
-    if visual_credits:
-        heading = {"text": "Thumbnail source", "stills": "Photos", "footage": "Visual sources"}.get(imagery, "Visuals")
-        lines.append(heading + "\n" + "\n".join(f"{name} — {url}" if url else name for name, url in visual_credits))
+        blocks.append("\n".join(f"{timestamp(start)} {label}" for start, label in chapter_list))
     tags = [tag for tag in (hashtag(title),) if tag] + HASHTAGS[profile]
-    lines.append(" ".join(dict.fromkeys(tags)))
-    return "\n\n".join(lines) + "\n"
+    blocks.append(" ".join(dict.fromkeys(tags)))
+    licensed = [name for name, url in visual_credits if "commons.wikimedia.org" in (url or "")]
+    if licensed:
+        credits = "; ".join(re.sub(r"^.*? — ", "", name) for name in licensed)
+        blocks.append(f"Photos (Wikimedia Commons): {credits}")
+    return "\n\n".join(blocks) + "\n"
 
 
 def tags(title, profile, purpose, seconds, plans):
