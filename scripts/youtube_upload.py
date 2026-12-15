@@ -123,9 +123,11 @@ def channel_uploads(service, channel):
     """Check the login is for `channel`, and return its most recent uploads with tags and schedules."""
     if not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel or ""):
         raise UploadError("YOUTUBE_CHANNEL_ID must be the channel's UC... ID, not its name or @handle")
-    items = service.channels().list(part="id,contentDetails", mine=True).execute(num_retries=3).get("items", [])
+    items = service.channels().list(part="id,snippet,contentDetails", mine=True).execute(num_retries=3).get("items", [])
     if [item["id"] for item in items] != [channel]:
-        raise UploadError("The YouTube login is for a different channel; authorize the house-music channel")
+        found = ", ".join(f"\"{item.get('snippet', {}).get('title', '?')}\" ({item['id']})" for item in items) or "no channel"
+        raise UploadError(f"The YouTube login is for {found}, but YOUTUBE_CHANNEL_ID is {channel}. "
+                          "Authorize the house-music channel in OAuth Playground, or fix the variable")
     playlist = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
     entries = service.playlistItems().list(part="contentDetails", playlistId=playlist,
                                            maxResults=50).execute(num_retries=3).get("items", [])
