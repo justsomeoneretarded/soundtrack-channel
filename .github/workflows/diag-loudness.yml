@@ -1,0 +1,31 @@
+name: Diagnose loudness (temporary)
+on:
+  push:
+    branches: [diag-loudness]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  analyse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        run: ['49344757890', '49344753516', '49344748356']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          python -m pip install -q 'numpy>=1.26,<3'
+      - uses: actions/download-artifact@v4
+        with:
+          name: original-ai-music-playlist
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: mix/
+      - run: python scripts/diag_loudness.py mix/original-music.mp4
