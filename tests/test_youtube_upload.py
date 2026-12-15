@@ -25,6 +25,7 @@ class FakeInsert:
 class FakeYouTube:
     def __init__(self, videos=(), channel=CHANNEL):
         self.videos_on_channel, self.channel, self.inserted, self.thumbnail = list(videos), channel, None, None
+        self.playlists_on_channel, self.playlist_items = [], []
 
     def channels(self):
         fake = self
@@ -33,14 +34,6 @@ class FakeYouTube:
             def list(self, **_):
                 return Call({"items": [{"id": fake.channel, "contentDetails": {"relatedPlaylists": {"uploads": "UU"}}}]})
         return Channels()
-
-    def playlistItems(self):
-        fake = self
-
-        class Items:
-            def list(self, **_):
-                return Call({"items": [{"contentDetails": {"videoId": v["id"]}} for v in fake.videos_on_channel]})
-        return Items()
 
     def videos(self):
         fake = self
@@ -53,6 +46,30 @@ class FakeYouTube:
                 fake.inserted = body
                 return FakeInsert()
         return Videos()
+
+    def playlists(self):
+        fake = self
+
+        class Playlists:
+            def list(self, **_):
+                return Call({"items": fake.playlists_on_channel})
+
+            def insert(self, part, body):
+                fake.playlists_on_channel.append({"id": "PLnew", "snippet": body["snippet"]})
+                return Call({"id": "PLnew"})
+        return Playlists()
+
+    def playlistItems(self):
+        fake = self
+
+        class Items:
+            def list(self, **_):
+                return Call({"items": [{"contentDetails": {"videoId": v["id"]}} for v in fake.videos_on_channel]})
+
+            def insert(self, part, body):
+                fake.playlist_items.append(body["snippet"])
+                return Call({})
+        return Items()
 
     def thumbnails(self):
         fake = self
@@ -105,7 +122,7 @@ def test_rerun_never_uploads_twice(kit):
 
 
 def test_wrong_channel_and_bad_settings_are_refused(kit, monkeypatch):
-    with pytest.raises(yt.UploadError, match="different channel"):
+    with pytest.raises(yt.UploadError, match="but YOUTUBE_CHANNEL_ID is"):
         yt.upload(kit, FakeYouTube(channel="UC" + "b" * 22), CHANNEL, "1", now=NOON)
     with pytest.raises(yt.UploadError, match="UC"):
         yt.upload(kit, FakeYouTube(), "@myhandle", "1", now=NOON)
@@ -125,3 +142,14 @@ def test_metadata_fits_youtube_limits(tmp_path, kit):
     assert yt.main([str(missing), "--dry-run"]) == 1
     assert not (kit["folder"] / "youtube-upload.json").exists()
     json.dumps(yt.summary({"status": "already_uploaded", "url": "u"}))
+
+
+def test_playlist_is_found_or_created(kit):
+    service = FakeYouTube()
+    receipt = yt.upload(kit, service, CHANNEL, "7", now=NOON, hours=(14,), playlist_name="Deep Focus House Mixes")
+    assert receipt["playlist"] == "Deep Focus House Mixes"
+    assert service.playlist_items[0]["playlistId"] == "PLnew"
+    service.inserted = None
+    service.videos_on_channel = []
+    yt.upload(kit, service, CHANNEL, "8", now=NOON, hours=(14,), playlist_name="deep focus house mixes")
+    assert len(service.playlists_on_channel) == 1 and len(service.playlist_items) == 2  # Reused, not duplicated.

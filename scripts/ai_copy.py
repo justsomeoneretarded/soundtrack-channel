@@ -79,6 +79,10 @@ def title_options(title, profile, purpose, seconds, plans, seed=0):
             else f"{title} | Original {genre} | {length}",
             f"{title} | {genre} Mix to {verb} | {length}",
         ]
+    if profile == "house":
+        # The channel's chosen style leads: "Late Night Build — Deep House Mix to Focus (1 Hour)".
+        options.insert(0, f"{title} — Deep House Mix to {verb} ({length})")
+        return list(dict.fromkeys(_fit(option) for option in options))[:5]
     options = list(dict.fromkeys(_fit(option) for option in options))
     first = seed % len(options)
     return options[first:] + options[:first]

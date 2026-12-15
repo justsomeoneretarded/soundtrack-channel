@@ -50,6 +50,10 @@ on:
         description: Upload the finished video to YouTube and schedule it (needs YOUTUBE_OAUTH_JSON and YOUTUBE_CHANNEL_ID)
         type: boolean
         default: false
+      youtube_playlist:
+        description: Optional playlist to add the upload to (created if missing)
+        type: string
+        default: ''
   workflow_call:
     inputs:
       title:
@@ -88,6 +92,9 @@ on:
       upload_youtube:
         type: boolean
         default: false
+      youtube_playlist:
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -547,6 +554,7 @@ jobs:
           YOUTUBE_OAUTH_JSON: ${{ secrets.YOUTUBE_OAUTH_JSON }}
           YOUTUBE_CHANNEL_ID: ${{ vars.YOUTUBE_CHANNEL_ID }}
           YOUTUBE_PUBLISH_HOURS_UTC: ${{ vars.YOUTUBE_PUBLISH_HOURS_UTC }}
+          YOUTUBE_PLAYLIST: ${{ inputs.youtube_playlist }}
         run: python -m scripts.youtube_upload upload
       - name: Keep the upload receipt (no credentials)
         if: always()

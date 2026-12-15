@@ -6,6 +6,7 @@ import subprocess
 import numpy as np
 
 from soundtrack.common import FFMPEG
+from soundtrack.video import AUDIO_BITRATE
 from scripts.ai_plan import CALM, PACE
 LOUDNESS = {"Sleeping": -20, "Meditation": -18, "Reading": -16, "Relaxation": -16,
             "Study": -14, "Work / Focus": -14}
@@ -239,7 +240,7 @@ def protect_peaks(path):
     temporary = path.with_name("peak-corrected.mp4")
     subprocess.run(FFMPEG + [
         "-i", str(path), "-map", "0:v:0", "-map", "0:a:0", "-map_chapters", "0",
-        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
         "-af", f"volume={PEAK_LIMIT - peak - 0.6:.2f}dB", "-movflags", "+faststart", str(temporary),
     ], check=True)
     temporary.replace(path)

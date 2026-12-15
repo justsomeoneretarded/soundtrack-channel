@@ -123,9 +123,11 @@ def channel_uploads(service, channel):
     """Check the login is for `channel`, and return its most recent uploads with tags and schedules."""
     if not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel or ""):
         raise UploadError("YOUTUBE_CHANNEL_ID must be the channel's UC... ID, not its name or @handle")
-    items = service.channels().list(part="id,contentDetails", mine=True).execute(num_retries=3).get("items", [])
+    items = service.channels().list(part="id,snippet,contentDetails", mine=True).execute(num_retries=3).get("items", [])
     if [item["id"] for item in items] != [channel]:
-        raise UploadError("The YouTube login is for a different channel; authorize the house-music channel")
+        found = ", ".join(f"\"{item.get('snippet', {}).get('title', '?')}\" ({item['id']})" for item in items) or "no channel"
+        raise UploadError(f"The YouTube login is for {found}, but YOUTUBE_CHANNEL_ID is {channel}. "
+                          "Authorize the house-music channel in OAuth Playground, or fix the variable")
     playlist = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
     entries = service.playlistItems().list(part="contentDetails", playlistId=playlist,
                                            maxResults=50).execute(num_retries=3).get("items", [])
@@ -135,7 +137,7 @@ def channel_uploads(service, channel):
     return service.videos().list(part="snippet,status", id=",".join(ids)).execute(num_retries=3).get("items", [])
 
 
-def upload(kit, service, channel, run_id, now=None, hours=None):
+def upload(kit, service, channel, run_id, now=None, hours=None, playlist_name=""):
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     marker = marker_for(run_id)
     recent = channel_uploads(service, channel)
@@ -179,7 +181,36 @@ def upload(kit, service, channel, run_id, now=None, hours=None):
         receipt["thumbnail"] = True
     except Exception as error:  # The video is scheduled either way; the thumbnail can be set in Studio.
         print(f"::warning::The thumbnail could not be set ({type(error).__name__}); set it in YouTube Studio.")
+    receipt["playlist"] = None
+    if playlist_name:
+        try:
+            add_to_playlist(service, video_id, playlist_name)
+            receipt["playlist"] = playlist_name
+        except Exception as error:  # Likewise: the video is safe, the playlist can be fixed in Studio.
+            print(f"::warning::Could not add the video to {playlist_name!r} ({type(error).__name__}).")
     return receipt
+
+
+def add_to_playlist(service, video_id, name):
+    """Add the video to the channel's playlist called `name`, creating it (public) if needed."""
+    playlist, token = None, None
+    while playlist is None:
+        page = service.playlists().list(part="id,snippet", mine=True, maxResults=50,
+                                        pageToken=token).execute(num_retries=3)
+        playlist = next((item["id"] for item in page.get("items", [])
+                         if item["snippet"]["title"].strip().casefold() == name.casefold()), None)
+        token = page.get("nextPageToken")
+        if not token:
+            break
+    if playlist is None:
+        created = service.playlists().insert(part="snippet,status", body={
+            "snippet": {"title": name, "description": f"{name}: a new one-hour mix every day."},
+            "status": {"privacyStatus": "public"}}).execute(num_retries=3)
+        playlist = created["id"]
+        print(f"Created the playlist {name!r}.", flush=True)
+    service.playlistItems().insert(part="snippet", body={"snippet": {
+        "playlistId": playlist, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute(num_retries=3)
+    return playlist
 
 
 def summary(receipt):
@@ -189,7 +220,8 @@ def summary(receipt):
     eat = when.astimezone(timezone(timedelta(hours=3)))
     return (f"### YouTube\n\n- **Video:** {receipt['url']}\n- **Title:** {receipt['title']}\n"
             f"- **Goes public:** {eat:%A %d %B %Y, %H:%M} Ethiopia time ({receipt['publish_at']})\n"
-            f"- **Thumbnail:** {'set' if receipt['thumbnail'] else 'not set — add it in Studio'}\n")
+            f"- **Thumbnail:** {'set' if receipt['thumbnail'] else 'not set — add it in Studio'}\n"
+            f"- **Playlist:** {receipt.get('playlist') or 'none'}\n")
 
 
 def main(argv=None):
@@ -206,7 +238,8 @@ def main(argv=None):
             return 0
         if not re.fullmatch(r"[0-9]+|local", args.run_id):
             raise UploadError("The run ID must be a number")
-        receipt = upload(kit, youtube_client(), os.environ.get("YOUTUBE_CHANNEL_ID", "").strip(), args.run_id)
+        receipt = upload(kit, youtube_client(), os.environ.get("YOUTUBE_CHANNEL_ID", "").strip(), args.run_id,
+                         playlist_name=" ".join(os.environ.get("YOUTUBE_PLAYLIST", "").split())[:150])
     except UploadError as error:
         print(f"::error::{error}")
         return 1
