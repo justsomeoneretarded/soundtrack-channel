@@ -301,10 +301,19 @@ def _motif(draw, kind, rng, accent, size):
             draw.line(points, fill=(*accent, 170 - line * 18), width=2)
 
 
-def art_thumbnails(out, headlines, subline, seed=0, count=10, palettes=None):
-    """Original thumbnails: a colour field, a glow, one musical motif and two lines of type.
+def _photo_backdrop(photo, size):
+    """A photo dimmed and vignetted so the headline reads on top of it."""
+    fitted = ImageOps.fit(photo.convert("RGB"), size, Image.Resampling.LANCZOS, centering=(0.5, 0.45))
+    pixels = np.asarray(fitted, np.float32) * 0.5
+    y, x = np.mgrid[0:size[1], 0:size[0]].astype(np.float32)
+    distance = np.sqrt(((x / size[0] - 0.5) * 1.6) ** 2 + ((y / size[1] - 0.5) * 1.4) ** 2)
+    pixels *= np.clip(1.15 - distance * 0.7, 0.35, 1.0)[..., None]
+    return Image.fromarray(np.uint8(np.clip(pixels, 0, 255))).convert("RGBA")
 
-    No film stills or other people's artwork; every version differs in palette, motif and words.
+
+def art_thumbnails(out, headlines, subline, seed=0, count=10, palettes=None, photos=None):
+    """Thumbnails led by a huge headline: over a colour field with faint shapes (house), or
+    over a dimmed photo (cinematic). Every version differs in background and words.
     """
     out = Path(out)
     rng = random.Random(seed)
@@ -324,7 +333,10 @@ def art_thumbnails(out, headlines, subline, seed=0, count=10, palettes=None):
         art = Image.new("RGBA", size)
         accent = tuple(min(255, int(channel * 1.25 + 30)) for channel in glow_a)
         accent_ink = ACCENT
-        _motif(ImageDraw.Draw(art), motifs[(index + seed) % len(motifs)], rng, accent, size)
+        if photos:
+            image = _photo_backdrop(photos[index % len(photos)], size)  # The photo replaces the shapes.
+        else:
+            _motif(ImageDraw.Draw(art), motifs[(index + seed) % len(motifs)], rng, accent, size)
         # The shapes stay in the background so the headline carries the thumbnail.
         faded = art.copy()
         faded.putalpha(art.getchannel("A").point(lambda value: int(value * 0.55)))

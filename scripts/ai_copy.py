@@ -28,6 +28,11 @@ NOUN = {
     "Sleeping": "Sleep", "Running": "Running", "Workout": "Workout", "Relaxation": "Relaxing",
     "Meditation": "Meditation", "Reading": "Reading", "Gaming": "Gaming",
 }
+TO = {
+    "Study": "Study", "Work / Focus": "Focus", "Reading": "Read", "Relaxation": "Relax",
+    "Sleeping": "Sleep", "Meditation": "Meditate", "Gaming": "Game", "Walking": "Walk",
+    "Running": "Run", "Workout": "Train", "General listening": "Dream",
+}
 GENRE = {"general": "Cinematic Music", "ethiopian": "Ethio-Jazz", "house": "House Music"}
 HASHTAGS = {"general": ["#CinematicMusic", "#InstrumentalMusic", "#AIMusic"],
             "ethiopian": ["#EthioJazz", "#Tizita", "#EthiopianMusic", "#AIMusic"],
@@ -79,13 +84,12 @@ def title_options(title, profile, purpose, seconds, plans, seed=0):
             else f"{title} | Original {genre} | {length}",
             f"{title} | {genre} Mix to {verb} | {length}",
         ]
-    if profile == "house":
-        # The channel's chosen style leads: "Late Night Build — Deep House Mix to Focus (1 Hour)".
-        options.insert(0, f"{title} — Deep House Mix to {verb} ({length})")
-        return list(dict.fromkeys(_fit(option) for option in options))[:5]
-    options = list(dict.fromkeys(_fit(option) for option in options))
-    first = seed % len(options)
-    return options[first:] + options[:first]
+    # Every channel leads with the house style: "Late Night Build — Deep House Mix to Focus
+    # (1 Hour)", "City After Midnight — Cinematic Music to Study (1 Hour)".
+    lead = {"house": "Deep House Mix", "general": "Cinematic Music", "ethiopian": "Ethio-Jazz"}[profile]
+    action = verb if profile == "house" else TO.get(purpose, verb)
+    options.insert(0, f"{title} — {lead} to {action} ({length})")
+    return list(dict.fromkeys(_fit(option) for option in options))[:5]
 
 
 def description(title, profile, purpose, seconds, plans, chapter_list, visual_credits, imagery, mood=""):

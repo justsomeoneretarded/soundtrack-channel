@@ -261,3 +261,19 @@ def test_looped_picture_is_extended_when_joins_come_out_short(tmp_path, monkeypa
     reel = ai_motion._fill([(clip, 4.0)], 20, 0, tmp_path, "loop")
     assert len(calls) == 2 and real(reel, "v:0") >= 20.5
     assert "ACESTEP_GENERATION_TIMEOUT" in (__import__("pathlib").Path("scripts/setup-ace-cpu.sh").read_text())
+
+
+def test_cinematic_uses_the_house_title_and_thumbnail_style(tmp_path):
+    from scripts.ai_copy import title_options
+    from scripts.ai_text import headlines_for
+
+    plans = [{"lead": "felt piano"}]
+    assert title_options("City After Midnight", "general", "Study", 3600, plans)[0] == \
+        "City After Midnight — Cinematic Music to Study (1 Hour)"
+    assert title_options("Late Night Build", "house", "Work / Focus", 3600, plans)[0] == \
+        "Late Night Build — Deep House Mix to Focus (1 Hour)"
+    photo = Image.new("RGB", (1600, 900), (200, 180, 150))
+    paths = ai_motion.art_thumbnails(tmp_path, headlines_for("Sleeping", 1), "Cinematic music · for sleep", 1,
+                                     count=2, photos=[photo])
+    image = np.asarray(Image.open(paths[0]))
+    assert image.shape == (720, 1280, 3) and image[:60].mean() < 120  # The photo is dimmed behind the text.

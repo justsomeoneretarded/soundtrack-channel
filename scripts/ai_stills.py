@@ -170,8 +170,18 @@ def still_presentation(title, seed, seconds, chapters, output, scratch, *, ethio
         "Reading": "READ WITH TIZITA", "Relaxation": "ETHIO-JAZZ CALM",
         "Meditation": "QUIET TIZITA", "Gaming": "ETHIO-JAZZ PLAY",
     }
-    make_thumbnails(thumbnail_frames or frames, title, lead, output, seed, lead_person=lead_person,
-                                 first_headline=ethiopian_headlines.get(purpose, "ETHIO-JAZZ") if ethiopian else None)
+    if ethiopian:
+        make_thumbnails(thumbnail_frames or frames, title, lead, output, seed, lead_person=lead_person,
+                        first_headline=ethiopian_headlines.get(purpose, "ETHIO-JAZZ"))
+    else:
+        # The house style: a huge headline for the purpose over the mix's own photos.
+        from scripts.ai_copy import FOR
+        from scripts.ai_motion import art_thumbnails
+        from scripts.ai_text import headlines_for
+
+        words = headlines_for(purpose, seed)
+        art_thumbnails(output, words, f"Cinematic music · for {FOR.get(purpose, 'listening').lower()}", seed,
+                       photos=[frame[0] for frame in frames])
     hold = ETHIOPIAN_SECONDS if ethiopian else PHOTO_SECONDS
     reel = motion_slideshow(frames, scratch / "slideshow", seconds, seed, hold=hold)
     text = text_timeline(title, "", chapters, seconds, scratch / "text", (WIDTH, HEIGHT))
