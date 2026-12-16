@@ -5,8 +5,7 @@ import subprocess
 
 import numpy as np
 
-from soundtrack.common import FFMPEG
-from soundtrack.video import AUDIO_BITRATE
+from soundtrack.common import AUDIO_BITRATE, FFMPEG
 from scripts.ai_plan import CALM, PACE
 LOUDNESS = {"Sleeping": -20, "Meditation": -18, "Reading": -16, "Relaxation": -16,
             "Study": -14, "Work / Focus": -14}

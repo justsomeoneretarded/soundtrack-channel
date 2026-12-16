@@ -297,3 +297,13 @@ def test_descriptions_hold_only_the_opening_chapters_and_hashtags():
     soundtrack = describe("Interstellar (2014)", 3600, "album", "Hans Zimmer", chapters, [], [("Track", "u")], [])
     assert "Audio sources" not in soundtrack and "respective owners" not in soundtrack
     assert len(soundtrack.strip().split("\n\n")) == 3
+
+
+def test_publish_job_scripts_need_only_numpy():
+    """The publish job installs numpy alone; its scripts must not pull in Pillow, OpenCV or the like."""
+    import subprocess
+    import sys
+
+    blocked = "; ".join(f"sys.modules[{name!r}] = None" for name in ("PIL", "cv2", "googleapiclient"))
+    subprocess.run([sys.executable, "-c", f"import sys; {blocked}; import scripts.ai_history, scripts.ai_report"],
+                   check=True)

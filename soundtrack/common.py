@@ -152,3 +152,9 @@ def length_label(seconds):
     if seconds >= 600 and seconds % 60 == 0:
         return f"{seconds // 60} Minute"
     return f"{seconds}-Second Preview"
+
+# YouTube's recommended stereo upload rate. At 192 kbps FFmpeg's AAC encoder pushed the peaks of
+# bass-heavy mixes up to 5 dB past the limiter (house: +2.7 dBTP from a -2.5 dBTP mix); at
+# higher rates it stays close to the source. Kept here, away from the imaging modules, so the
+# publish job can use it with numpy alone.
+AUDIO_BITRATE = "384k"
