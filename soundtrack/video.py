@@ -2,15 +2,11 @@
 import re
 import subprocess
 
-from .common import FFMPEG, RATE, media_duration
+from .common import AUDIO_BITRATE, FFMPEG, RATE, media_duration
 from .reel import BAR, frame_size
 
 # Pin the program audio to stereo through the filter graph.
 STEREO = f"aformat=sample_fmts=fltp:sample_rates={RATE}:channel_layouts=stereo"
-# YouTube's recommended stereo upload rate. At 192 kbps FFmpeg's AAC encoder pushed the peaks of
-# bass-heavy mixes up to 5 dB past the limiter (house: +2.7 dBTP from a -2.5 dBTP mix); at
-# higher rates it stays close to the source.
-AUDIO_BITRATE = "384k"
 
 
 def _check_duration(output, seconds):
