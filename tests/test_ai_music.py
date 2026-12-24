@@ -307,3 +307,13 @@ def test_publish_job_scripts_need_only_numpy():
     blocked = "; ".join(f"sys.modules[{name!r}] = None" for name in ("PIL", "cv2", "googleapiclient"))
     subprocess.run([sys.executable, "-c", f"import sys; {blocked}; import scripts.ai_history, scripts.ai_report"],
                    check=True)
+
+
+def test_stills_never_fail_for_want_of_photos(monkeypatch, tmp_path):
+    monkeypatch.setattr(ai_stills, "lookup", lambda title: None)
+    monkeypatch.setattr(ai_stills, "commons_photos", lambda *args, **kwargs: ([], []))
+    monkeypatch.setattr(ai_motion, "BACKGROUND_PERIOD", 4)
+    out = tmp_path / "out"
+    out.mkdir()
+    reel, text, credits = ai_stills.still_presentation("Epic Focus", 1, 6, [], out, tmp_path, purpose="Gaming")
+    assert reel.exists() and credits == [] and len(list(out.glob("thumbnail*.jpg"))) == 10
