@@ -175,9 +175,10 @@ def audit_mix(path, timeline, purpose, house, target, output, *, visual_seconds=
     in_range = (sum(any(tempo[0] <= bpm * factor <= tempo[1] for factor in (1, 2, 0.5))
                     for bpm in supported) if tempo else None)
     integrated, peak = loudness(path)
-    if peak > PEAK_LIMIT + 0.1:
+    # Missing a day is worse than a peak a fraction of a dB high: only real clipping stops a run.
+    if peak > 0.5:
         raise RuntimeError(f"Final decoded true peak is {peak:.1f} dBTP after correction")
-    warnings = []
+    warnings = [] if peak <= PEAK_LIMIT + 0.1 else [f"The encoded true peak is {peak:.1f} dBTP, slightly high."]
     if any(abs(join["level_change_db"]) >= 5 or join["minimum_dbfs"] < -35 for join in joins):
         warnings.append("Some joins have a noticeable level change or dip.")
     longest = max(map(len, runs), default=0)
@@ -229,14 +230,17 @@ def loudness(path):
     return integrated, peak
 
 
-def protect_peaks(path):
-    _, peak = loudness(path)
-    if peak <= PEAK_LIMIT:
-        return
-    temporary = path.with_name("peak-corrected.mp4")
-    subprocess.run(FFMPEG + [
-        "-i", str(path), "-map", "0:v:0", "-map", "0:a:0", "-map_chapters", "0",
-        "-c:v", "copy", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
-        "-af", f"volume={PEAK_LIMIT - peak - 0.6:.2f}dB", "-movflags", "+faststart", str(temporary),
-    ], check=True)
-    temporary.replace(path)
+def protect_peaks(path, attempts=3):
+    """Turn the encoded audio down if its peaks would clip. Re-encoding can push them back up,
+    so check again and repeat (a real house mix needed a second pass)."""
+    for attempt in range(attempts):
+        _, peak = loudness(path)
+        if peak <= PEAK_LIMIT:
+            return
+        temporary = path.with_name("peak-corrected.mp4")
+        subprocess.run(FFMPEG + [
+            "-i", str(path), "-map", "0:v:0", "-map", "0:a:0", "-map_chapters", "0",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+            "-af", f"volume={PEAK_LIMIT - peak - 0.6 - 0.4 * attempt:.2f}dB", "-movflags", "+faststart", str(temporary),
+        ], check=True)
+        temporary.replace(path)

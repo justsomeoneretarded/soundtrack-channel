@@ -50,8 +50,29 @@ def _usable(photo):
     return 30 < gray.mean() < 215 and gray.std() > 28 and 4 < detail < 40
 
 
+def _download(info):
+    """The photo's resized copy, or the original if the copy is refused. Bytes, or None."""
+    from urllib.error import HTTPError
+
+    for address in dict.fromkeys(filter(None, (info.get("thumburl"), info.get("url")))):
+        try:
+            with urlopen(Request(address, headers={"User-Agent": USER_AGENT}), timeout=15) as response:
+                payload = response.read(8 * 1024 * 1024 + 1)
+            if len(payload) <= 8 * 1024 * 1024:
+                return payload
+        except HTTPError as error:
+            DOWNLOAD_ERRORS.append(f"HTTP {error.code}")
+        except OSError as error:
+            DOWNLOAD_ERRORS.append(type(error).__name__)
+    return None
+
+
+DOWNLOAD_ERRORS = []
+
+
 def commons_photos(queries, limit=10, per_query=None):
     images, credits, seen = [], [], set()
+    DOWNLOAD_ERRORS.clear()
     for query in queries:
         url = COMMONS + "?" + urlencode({
             "action": "query", "format": "json", "generator": "search", "gsrnamespace": 6,
@@ -78,12 +99,10 @@ def commons_photos(queries, limit=10, per_query=None):
                 continue
             if info["width"] < info.get("height", 0):
                 continue
+            payload = _download(info)
+            if payload is None:
+                continue
             try:
-                request = Request(info.get("thumburl") or info["url"], headers={"User-Agent": USER_AGENT})
-                with urlopen(request, timeout=15) as response:
-                    payload = response.read(8 * 1024 * 1024 + 1)
-                if len(payload) > 8 * 1024 * 1024:
-                    continue
                 with Image.open(io.BytesIO(payload)) as image:
                     photo = ImageOps.exif_transpose(image).convert("RGB")
             except (OSError, ValueError):
@@ -101,6 +120,9 @@ def commons_photos(queries, limit=10, per_query=None):
                 return images, credits
             if per_query and taken >= per_query:
                 break
+    if DOWNLOAD_ERRORS:
+        counts = {reason: DOWNLOAD_ERRORS.count(reason) for reason in DOWNLOAD_ERRORS}
+        print(f"Photo downloads refused: {counts}", flush=True)
     return images, credits
 
 
@@ -162,7 +184,20 @@ def still_presentation(title, seed, seconds, chapters, output, scratch, *, ethio
             print(f"Found {len(frames)} photos for the title; added {len(more)} from broader searches.", flush=True)
             frames, credits = frames + more, credits + more_credits
     if len(frames) < 2:
-        raise RuntimeError("Fewer than two usable still photos were found. Enter a descriptive image search.")
+        if ethiopian:
+            raise RuntimeError("Fewer than two usable still photos were found. Enter a descriptive image search.")
+        # Never miss a day for want of photos: fall back to the moving colour field and
+        # house-style thumbnails without photos.
+        print("::warning::No usable photos were found; using the animated background instead.", flush=True)
+        from scripts.ai_copy import FOR
+        from scripts.ai_motion import art_thumbnails, gradient_loop
+        from scripts.ai_text import PALETTE, headlines_for
+
+        art_thumbnails(output, headlines_for(purpose, seed),
+                       f"Cinematic music · for {FOR.get(purpose, 'listening').lower()}", seed)
+        reel = gradient_loop(scratch / "background", seconds, PALETTE.get(purpose, "midnight"))
+        text = text_timeline(title, "", chapters, seconds, scratch / "text", (WIDTH, HEIGHT))
+        return reel, text, []
     ethiopian_headlines = {
         "Study": "ADDIS CAFÉ STUDY", "Work / Focus": "ADDIS CAFÉ FOCUS",
         "Walking": "ETHIO-JAZZ WALK", "Sleeping": "SLEEP TO TIZITA",

@@ -130,11 +130,11 @@ def generate_unique(client, plan, duration, cue, known, purpose, *, rhythmic=Fal
             candidate.unlink(missing_ok=True)
             failures += 1
             print(f"Generation failed ({error}).", flush=True)
-            if failures >= 2 or not _time_for(deadline, time.monotonic() - began):
+            if failures >= 3 or not _time_for(deadline, time.monotonic() - began):
                 if best:
                     break
                 raise
-            print("Retrying once with a new seed.", flush=True)
+            print("Retrying with a new seed.", flush=True)
             continue
         took = time.monotonic() - began
         record = {"sha256": fingerprint(candidate), "seed": seed, "signature": signature(candidate),
